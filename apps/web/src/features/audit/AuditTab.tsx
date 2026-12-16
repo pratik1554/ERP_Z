@@ -27,6 +27,14 @@ import type {
 } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
 
+function download(name: string, text: string) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 export function AuditTab({ tenantId, role }: { tenantId: string; role: TenantRole }) {
   const queryClient = useQueryClient();
   const [actionDraft, setActionDraft] = useState('');
@@ -112,6 +120,26 @@ export function AuditTab({ tenantId, role }: { tenantId: string; role: TenantRol
   });
 
   const integrity = integrityQuery.data;
+  const evidence = useMutation({
+    mutationFn: async (id: string) => {
+      if (id === 'key') {
+        const result = await api.GET('/audit/public-key');
+        if (!result.data) throw result.error;
+        download('erp-evidence.pem', result.data.pem);
+      } else if (id === 'archive') {
+        const result = await api.POST('/audit/archive');
+        if (!result.response.ok) throw result.error;
+      } else {
+        const result = await api.POST('/audit/checkpoints/{id}/export', { params: { path: { id } } });
+        if (!result.data) throw result.error;
+        download(`evidence-${id}.json`, JSON.stringify(result.data));
+      }
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['audit-events'] });
+      await integrityQuery.refetch();
+    },
+  });
 
   return (
     <Stack>
@@ -129,11 +157,16 @@ export function AuditTab({ tenantId, role }: { tenantId: string; role: TenantRol
             </Button>
           </Group>
           <Text size="sm" c="dimmed">
-            Event chains are verified in PostgreSQL; checkpoint hashes and HMAC signatures in the API.
+            Checks cover event chains, checkpoint hashes, and signatures.
           </Text>
           <Divider my="sm" />
           {integrityQuery.error ? <Alert color="red">{errorMessage(integrityQuery.error)}</Alert> : null}
           {integrity ? <IntegritySummary integrity={integrity} /> : <Text>Verifying integrity…</Text>}
+          {integrity && <Group mt="md">
+            <Text size="sm">External KMS / Object Lock: {integrity.archive}</Text>
+            {role === 'tenant_admin' && ['pending','failed'].includes(integrity.archive) && integrity.checkpoints.checked > 0 &&
+              <Button size="xs" variant="light" loading={evidence.isPending} onClick={() => evidence.mutate('archive')}>Sync archive</Button>}
+          </Group>}
           {integrityQuery.dataUpdatedAt ? (
             <Text size="xs" c="dimmed" mt="sm">
               Checked {new Date(integrityQuery.dataUpdatedAt).toLocaleString()}
@@ -149,8 +182,10 @@ export function AuditTab({ tenantId, role }: { tenantId: string; role: TenantRol
             ) : null}
           </Group>
           <Text size="sm" c="dimmed">
-            Each checkpoint signs the latest hash of every audit stream and chains to the previous checkpoint.
+            Export the events covered by a checkpoint. Save the public key separately for offline verification.
           </Text>
+          <Button variant="subtle" size="xs" onClick={() => evidence.mutate('key')}>Download verification key</Button>
+          {evidence.error && <Alert color="red">{errorMessage(evidence.error)}</Alert>}
           <Divider my="sm" />
           {checkpointsQuery.error ? <Alert color="red">{errorMessage(checkpointsQuery.error)}</Alert> : null}
           {(checkpointsQuery.data ?? []).length === 0 && !checkpointsQuery.isLoading ? (
@@ -164,7 +199,7 @@ export function AuditTab({ tenantId, role }: { tenantId: string; role: TenantRol
                   <Table.Th>Captured</Table.Th>
                   <Table.Th>Events</Table.Th>
                   <Table.Th>Hash</Table.Th>
-                  <Table.Th />
+                    <Table.Th>Actions</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -178,6 +213,8 @@ export function AuditTab({ tenantId, role }: { tenantId: string; role: TenantRol
                       <Button size="compact-xs" variant="subtle" onClick={() => setSelectedCheckpointId(checkpoint.id)}>
                         Inspect
                       </Button>
+                      <Button size="compact-xs" variant="subtle" disabled={evidence.isPending}
+                        onClick={() => evidence.mutate(checkpoint.id)}>Export</Button>
                     </Table.Td>
                   </Table.Tr>
                 ))}
@@ -270,10 +307,10 @@ function IntegritySummary({ integrity }: { integrity: AuditIntegrity }) {
   );
   const checkpointBadge = (
     <Badge
-      color={integrity.checkpoints.valid ? 'green' : 'red'}
+      color={!integrity.checkpoints.valid ? 'red' : integrity.checkpoints.checked ? 'green' : 'gray'}
       leftSection={integrity.checkpoints.valid ? <IconShieldCheck size={14} /> : <IconShieldX size={14} />}
     >
-      {integrity.checkpoints.valid ? 'Checkpoints valid' : 'Checkpoint problem'}
+      {!integrity.checkpoints.valid ? 'Checkpoint problem' : integrity.checkpoints.checked ? 'Checkpoints valid' : 'No checkpoints'}
     </Badge>
   );
 
@@ -281,7 +318,8 @@ function IntegritySummary({ integrity }: { integrity: AuditIntegrity }) {
     <Stack gap="sm">
       <Group>
         <Badge color={integrity.valid ? 'green' : 'red'} size="lg">
-          {integrity.valid ? 'All controls verified' : 'Integrity failure'}
+          {integrity.valid ? (integrity.archive === 'verified' ? 'Archive verified' : 'Local checks passed')
+            : integrity.archive === 'pending' ? 'Archive pending' : 'Integrity failure'}
         </Badge>
         {eventBadge}
         {checkpointBadge}
@@ -290,7 +328,7 @@ function IntegritySummary({ integrity }: { integrity: AuditIntegrity }) {
         <Metric label="Events checked" value={String(integrity.events.checkedEvents)} />
         <Metric label="Streams checked" value={String(integrity.events.checkedStreams)} />
         <Metric label="Checkpoints checked" value={String(integrity.checkpoints.checked)} />
-        <Metric label="Signatures" value={integrity.checkpoints.signatureValid ? 'Valid' : 'Invalid'} />
+        <Metric label="Signatures" value={!integrity.checkpoints.signatureValid ? 'Invalid' : integrity.checkpoints.checked ? 'Valid' : 'None'} />
       </SimpleGrid>
       {integrity.events.reason ? <Alert color="red">Event chain: {integrity.events.reason}</Alert> : null}
       {integrity.checkpoints.reason ? <Alert color="red">Checkpoints: {integrity.checkpoints.reason}</Alert> : null}

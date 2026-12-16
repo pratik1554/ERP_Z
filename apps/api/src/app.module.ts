@@ -20,6 +20,10 @@ import { DatabaseModule } from './database.module.js';
         redact: [
           'req.headers.authorization',
           'req.headers.cookie',
+          'req.headers.referer',
+          'req.query.code',
+          'req.query.state',
+          'req.url',
           'res.headers["set-cookie"]',
         ],
       },

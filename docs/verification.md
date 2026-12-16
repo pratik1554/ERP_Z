@@ -14,10 +14,12 @@ pnpm audit --prod --audit-level=high
 
 Results verified on 2026-12-16 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 18.7:
 
-- Dependency boundaries: no violations (94 modules, 67 dependencies).
+- Dependency boundaries: no violations (108 modules, 86 dependencies).
 - Unit tests: 5 passing money/request-hash tests.
-- API integration tests: 16 passing on real PostgreSQL 18.7 (15 financial-spine plus the migration round-trip).
-- Migration integration test: both migrations roll down and back up, including the checkpoint table and period-overlap constraint.
+- API integration tests: 20 passing on real PostgreSQL 18.7, including a local OpenID Connect issuer with RSA-signed tokens.
+- Archive adapter: one test using simulated AWS clients and local RSA signatures. No live cloud account was used.
+- Migration integration test: all three migrations roll down and back up, including the identity schema.
+- Desktop upgrade: backup taken before migration. Verified readiness and rejection of the demo-token endpoint. Tested user creation, activation and auditor access on an isolated database with the compiled web application.
 - Browser smoke test: sign-in as accountant and admin, journal posting, journal detail inspection, journal register, trial balance, profit and loss, balance sheet, period create/close/reopen, checkpoint creation and inspection, filtered audit events, and integrity verification. No console errors or warnings.
 - OpenAPI 3.1 document and browser client types are generated during the build.
 - Web build: cache-friendly vendor chunks, all below 500 kB.
@@ -32,7 +34,7 @@ Results verified on 2026-12-16 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 1
 - Closed-period rejection without consuming a journal number.
 - Reversal by linked reposting with zero net account balances.
 - Cross-tenant denial by membership checks and PostgreSQL RLS.
-- Role-based write denial and auditor-only audit reads.
+- Role-based write denial and audit reads limited to administrators and auditors.
 - Direct audit mutation denial and tamper detection.
 - Outbox claim and publication through the worker role.
 - Profit-and-loss totals and balance-sheet equality from posted movements.
@@ -41,11 +43,16 @@ Results verified on 2026-12-16 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 1
 - Checkpoint tamper detection, append-only trigger denial, and cross-tenant hiding.
 - Bounded audit-event filtering by action prefix.
 - Journal register ordering, date filtering, decimal-string line amounts, and tenant isolation.
+- One-time account setup, password changes, administrative resets, self-modification denial, role changes, suspension and session invalidation.
+- Rollback of user creation when the audit append fails; credentials excluded from event bodies.
+- OpenID discovery, PKCE, nonce, callback binding and replay protection, invalid signature rejection, local role enforcement.
+- Signed evidence export, offline verification, detection of altered exports and wrong public keys.
+- Archive retention, idempotent publication, rollback detection, and signature failure handling against simulated AWS clients.
 
 ## Remaining evidence required before production
 
-- External WORM/KMS checkpoint anchoring and signed evidence export.
-- Keycloak production SSO flow.
+- Deployment-specific AWS Object Lock and KMS retention and verification checks.
+- A live SSO login with the intended identity provider and registered client.
 - Browser E2E and accessibility automation.
 - Load, restore, and tenant-level recovery drills.
 - Full administrative/security audit coverage.

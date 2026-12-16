@@ -57,8 +57,10 @@ export async function withTenantTransaction<T>(
   pool: Pool,
   tenantId: string,
   work: (client: PoolClient) => Promise<T>,
+  isolation: 'read committed' | 'repeatable read' = 'read committed',
 ): Promise<T> {
   return withTransaction(pool, async (client) => {
+    if (isolation === 'repeatable read') await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     await client.query('SELECT set_config($1, $2, true)', ['app.tenant_id', tenantId]);
     return work(client);
   });

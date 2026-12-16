@@ -31,14 +31,21 @@ async function processBatch(): Promise<number> {
 
 process.once('SIGINT', () => { running = false; });
 process.once('SIGTERM', () => { running = false; });
+const supervised = process.send && process.env.ERP_LOCAL_DESKTOP === '1';
+if (supervised) process.once('disconnect', () => { running = false; });
 
+let healthy = false;
 while (running) {
   try {
     const processed = await processBatch();
+    if (!healthy && supervised && process.connected) process.send?.('ready');
+    healthy = true;
     if (processed === 0) {
       await delay(1000);
     }
   } catch (error) {
+    if (healthy && supervised && process.connected) process.send?.('unhealthy');
+    healthy = false;
     logger.error({ error }, 'Outbox batch failed');
     await delay(2000);
   }

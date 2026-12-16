@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { APP_POOL } from '@erp/db';
 import { CurrentAuth } from './request-context.js';
@@ -17,7 +17,9 @@ import {
   auditVerificationSchema,
   createAuditCheckpointRequestSchema,
   devTokenRequestSchema,
-  devTokenResponseSchema,
+  sessionSchema,
+  evidenceSchema,
+  publicKeySchema,
   type AuditCheckpointListQuery,
   type AuditEventQuery,
   type AuthContext,
@@ -31,7 +33,7 @@ import type { FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 
 class DevTokenRequestDto extends createZodDto(devTokenRequestSchema) {}
-class DevTokenResponseDto extends createZodDto(devTokenResponseSchema) {}
+class DevTokenResponseDto extends createZodDto(sessionSchema) {}
 class AuditEventDto extends createZodDto(auditEventSchema) {}
 class AuditEventQueryDto extends createZodDto(auditEventQuerySchema) {}
 class AuditVerificationDto extends createZodDto(auditVerificationSchema) {}
@@ -39,6 +41,8 @@ class AuditIntegrityDto extends createZodDto(auditIntegritySchema) {}
 class CreateAuditCheckpointRequestDto extends createZodDto(createAuditCheckpointRequestSchema) {}
 class AuditCheckpointSummaryDto extends createZodDto(auditCheckpointSummarySchema) {}
 class AuditCheckpointDetailDto extends createZodDto(auditCheckpointDetailSchema) {}
+class EvidenceDto extends createZodDto(evidenceSchema) {}
+class PublicKeyDto extends createZodDto(publicKeySchema) {}
 class AuditCheckpointListQueryDto extends createZodDto(auditCheckpointListQuerySchema) {}
 class AuditCheckpointParamsDto extends createZodDto(auditCheckpointParamsSchema) {}
 
@@ -114,6 +118,20 @@ export class PlatformController {
       body as CreateAuditCheckpointRequest,
       request.correlationId ?? newId(),
     );
+  }
+
+  @Post('audit/archive') @Roles('tenant_admin') @HttpCode(204)
+  archive(@CurrentAuth() auth: AuthContext) { return this.audit.synchronize(auth); }
+
+  @Get('audit/public-key') @Roles('tenant_admin','auditor')
+  @ZodResponse({ status: 200, type: PublicKeyDto })
+  publicKey() { return this.audit.publicKey(); }
+
+  @Post('audit/checkpoints/:id/export') @Roles('tenant_admin','auditor')
+  @Header('Cache-Control', 'no-store')
+  @ZodResponse({ status: 201, type: EvidenceDto })
+  export(@CurrentAuth() auth: AuthContext, @Param() params: AuditCheckpointParamsDto) {
+    return this.audit.exportCheckpoint(auth,params.id);
   }
 
   @Get('audit/checkpoints')

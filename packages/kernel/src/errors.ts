@@ -17,6 +17,9 @@ export class DomainError extends Error {
 }
 
 export const databaseErrorCodes: Record<string, { status: number; detail: string }> = {
+  MEMBER_ADMIN_REQUIRED: { status: 403, detail: 'Only an administrator can manage users' },
+  SELF_CHANGE_FORBIDDEN: { status: 403, detail: 'You cannot change your own access or reset your own account here' },
+  MEMBER_NOT_FOUND: { status: 404, detail: 'No eligible user found in this tenant' },
   CLOSED_PERIOD: { status: 422, detail: 'The business date is not in an open fiscal period' },
   PERIOD_NOT_FOUND: { status: 422, detail: 'No fiscal period contains the business date' },
   UNBALANCED_JOURNAL: { status: 422, detail: 'Total debits must equal total credits and be greater than zero' },

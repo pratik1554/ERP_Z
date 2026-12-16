@@ -6,7 +6,7 @@ The ERP requires attributable, complete, tamper-evident evidence for financial a
 
 ## Decision
 
-Audit writes are atomic with the business transaction. Audit storage is append-only to application roles. Events are hash-chained in per-tenant, per-day streams and verified independently. A checkpoint layer captures the latest hash of every stream into a canonical document, hashes it together with the previous checkpoint hash, signs it with HMAC-SHA256, and stores it append-only. Checkpoint and event-chain verification is exposed as an integrity endpoint. External KMS-signed WORM anchoring and signed evidence export are still required for the production control to be complete.
+Audit writes are atomic with the business transaction. Audit storage is append-only to application roles. Events are hash-chained in per-tenant, per-day streams. A checkpoint captures each stream head, chains to the previous checkpoint and is signed with HMAC-SHA256. External KMS/S3 anchoring is a separate post-commit operation with independently displayed status.
 
 ## Implemented checkpoint layer
 
@@ -16,13 +16,13 @@ Audit writes are atomic with the business transaction. Audit storage is append-o
 - Checkpoint rows reject UPDATE and DELETE through permissions and a trigger.
 - Integrity verification recomputes the event chain in SQL, the checkpoint hash chain in SQL, and the HMAC signatures in the API.
 
-The HMAC key is currently application-held. An attacker with both database control and the application secret could forge a consistent chain, so KMS/WORM anchoring remains the missing external trust anchor.
+The HMAC and domain-separated Ed25519 export keys are application-held. Pin the export public key outside the application. With external storage configured, each commitment is separately signed using an asymmetric AWS KMS key and stored under S3 COMPLIANCE retention. Verification compares the version list, signatures, commitments, and retention against local history. A failed upload leaves a locally committed checkpoint; retry with **Sync archive**. See [operations](../identity-audit.md).
 
 ## Consequences
 
 - A failed audit append aborts the business transaction.
-- Local hash recomputation by a database administrator is detectable only after the external trust anchor is implemented.
-- Audit payloads are redacted and large sensitive payloads use encrypted references with hashes.
+- A database owner with application secrets can forge local history. An external commitment protects the covered prefix; uncheckpointed events are outside that commitment.
+- Authentication events exclude credentials and token material.
 - Verification failures are security incidents.
 
 ## Reversal

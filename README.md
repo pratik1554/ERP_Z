@@ -5,7 +5,7 @@ A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, 
 ## Implemented in this slice
 
 - Tenant resolution from authenticated memberships.
-- Development JWT authentication; production-mode JWKS verification path.
+- Password enrollment, expiring sessions, administrator-managed roles and suspension, and OpenID Connect SSO.
 - PostgreSQL Row-Level Security with transaction-local tenant context.
 - Constrained `finance.post_journal` PostgreSQL function.
 - Exact decimal-string journal lines and balanced-entry enforcement.
@@ -18,6 +18,7 @@ A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, 
 - Per-tenant, per-day hash-chained audit streams and verification.
 - Signed audit checkpoints: canonical snapshot, SHA-256 hash chain, HMAC-SHA256 signature, append-only storage, and combined integrity verification.
 - Filtered audit-event queries and checkpoint inspection in the API and UI.
+- Ed25519-signed evidence exports, offline verification, and optional KMS/S3 Object Lock anchoring.
 - Journal register with date filters, reversal state, linked corrections, and line-level inspection.
 - Trial balance from posted journal lines.
 - OpenAPI 3.1 generated from Zod DTOs and a generated browser client.
@@ -27,8 +28,7 @@ A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, 
 
 This is a vertical control slice, not a production ERP. The following controls and modules are still ahead:
 
-- External KMS-signed WORM anchoring and independent signed evidence export. Checkpoints are currently signed with an application-held HMAC key and stored in PostgreSQL.
-- Keycloak realm/client setup and production SSO hardening.
+- A real identity provider registration and external archive credentials, retention policy and live verification are deployment-specific. See [Identity and audit operations](docs/identity-audit.md).
 - Full audit coverage for every administrative, security, migration, and read/export action.
 - Inventory, Procurement, Sales, statutory integrations, migration tooling, and production close.
 - pg-boss adoption; the current worker uses the outbox functions directly.
@@ -59,7 +59,35 @@ packages/
 - Docker is optional for local development and is the normal PostgreSQL path.
 - Integration tests do not need Docker: they start a real PostgreSQL 18.7 binary through `embedded-postgres`.
 
-## Quick start
+## Local deployment on Windows x64
+
+After `pnpm.cmd install --frozen-lockfile` and `pnpm.cmd build`, double-click
+`Start ERP.cmd` or run the following commands from the repository:
+
+```powershell
+pnpm.cmd local:start
+pnpm.cmd local:status
+```
+
+Open <http://127.0.0.1:5173/>. The compiled web client and API share that address.
+The worker and PostgreSQL 18.7 start in the background. Starting again checks the
+running instance. Select **Activate account or reset password** and enter
+`dev-admin@example.test`, the one-time code in
+`%LOCALAPPDATA%\ERP-Financial-Control\activate-dev-admin@example.test.txt`,
+and your new password. Under **Users & permissions**, issue separate activation
+codes for the other users. Desktop mode disables development tokens.
+
+- Readiness: <http://127.0.0.1:5173/api/v1/ready>. API docs: <http://127.0.0.1:5173/docs>.
+- `pnpm.cmd local:stop` shuts down the API, worker and database. Start again after a Windows restart.
+- Keep the repository, compiled files and installed dependencies in place.
+  Stop the app before rebuilding, updating, or running the Vite dev server on port 5173.
+- Data, `installation.key`, `application.log` and `postgres.log` are under
+  `%LOCALAPPDATA%\ERP-Financial-Control`. Back up the entire directory while
+  stopped and protect the key; it is needed for database access and audit verification.
+- Both the web server and PostgreSQL (port 55432) listen on IPv4 loopback only.
+  `pnpm.cmd dev:embedded` uses a separate disposable database.
+
+## Development quick start
 
 ### 1. Install and build
 
@@ -99,7 +127,7 @@ pnpm dev
 
 - Web: <http://127.0.0.1:5173>
 - API: <http://127.0.0.1:3000/api/v1>
-- OpenAPI UI: <http://127.0.0.1:3000/api/v1/docs>
+- OpenAPI UI: <http://127.0.0.1:3000/docs>
 
 Development sign-in emails:
 
@@ -108,7 +136,7 @@ Development sign-in emails:
 - `dev-auditor@example.test`
 - `other-admin@example.test` for the second tenant
 
-The development token endpoint is disabled when `NODE_ENV=production` or `AUTH_MODE=production`.
+Development tokens require explicit `AUTH_MODE=development`, non-production Node mode and a seeded identity.
 
 ## Verify
 
@@ -128,7 +156,7 @@ The integration suite proves:
 5. Closed-period rejection without consuming a journal number.
 6. Linked reversal and zero net account balances.
 7. Cross-tenant denial through both API membership checks and RLS.
-8. Role-based write denial and auditor-only audit reads.
+8. Role-based write denial and admin/auditor-only audit reads.
 9. Direct audit mutation denial and tamper detection.
 10. Outbox claim and publication through the worker role.
 11. Profit-and-loss and balance-sheet math, including balance-sheet equality.
@@ -136,6 +164,7 @@ The integration suite proves:
 13. Signed checkpoint creation, hash/signature verification, tamper detection, append-only denial, and cross-tenant hiding.
 14. Bounded audit-event filtering by action prefix.
 15. Journal register ordering, date filters, decimal-string lines, and tenant isolation.
+16. User lifecycle, session revocation, failed audit rollback, OIDC and independently signed evidence exports.
 
 ## Security and accounting boundaries
 

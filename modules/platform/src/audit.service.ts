@@ -13,10 +13,13 @@ import {
   type CreateAuditCheckpointRequest,
 } from '@erp/contracts';
 import { DomainError, mapDatabaseError, newId } from '@erp/kernel';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import { Archive, type Head } from './archive.js';
+import { evidenceSigner } from './evidence.js';
 
 @Injectable()
 export class AuditService {
+  private readonly archive = new Archive();
   constructor(@Inject(APP_POOL) private readonly pool: Pool) {}
 
   async listRecent(tenantId: string, query: AuditEventQuery = {}) {
@@ -64,11 +67,14 @@ export class AuditService {
     input: CreateAuditCheckpointRequest,
     correlationId: string,
   ) {
-    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+    const created = await withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const id = newId();
       const prepared = await client.query<{ canonical_text: string }>(
-        'SELECT audit.prepare_checkpoint($1) AS canonical_text',
-        [auth.tenantId],
+        `SELECT (audit.prepare_checkpoint($1)::jsonb ||
+          jsonb_build_object('signedBy',$2::uuid,'reason',$3::text,'id',$4::uuid))::text AS canonical_text`,
+        [auth.tenantId, auth.userId, input.reason, id],
       );
+      await this.assertValid(client, auth.tenantId);
       const canonicalText = prepared.rows[0]?.canonical_text;
       if (typeof canonicalText !== 'string') {
         throw new DomainError(500, 'CHECKPOINT_PREPARATION_FAILED', 'The audit checkpoint could not be prepared');
@@ -94,7 +100,7 @@ export class AuditService {
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
         ) AS checkpoint`,
         [
-          newId(),
+          id,
           auth.tenantId,
           auth.userId,
           canonicalText,
@@ -108,6 +114,16 @@ export class AuditService {
       );
       return auditCheckpointDetailSchema.parse(result.rows[0]?.checkpoint);
     }).catch(mapDatabaseError);
+    if (this.archive.configured) {
+      try {
+        await this.synchronize(auth);
+      } catch {
+        // The local checkpoint is already committed. Never report an ambiguous posting
+        // failure; the integrity endpoint independently exposes a pending/failed archive.
+        console.error('External audit archive sync failed for checkpoint', created.id);
+      }
+    }
+    return created;
   }
 
   async listCheckpoints(tenantId: string, query: AuditCheckpointListQuery = {}) {
@@ -141,9 +157,67 @@ export class AuditService {
   }
 
   async getIntegrity(tenantId: string) {
-    return withTenantTransaction(this.pool, tenantId, async (client) => {
-      const chainResult = await client.query('SELECT audit.verify_tenant($1) AS result', [tenantId]);
+    const local = await withTenantTransaction(this.pool, tenantId, (client) =>
+      this.inspect(client, tenantId), 'repeatable read');
+    const archive = await this.archive.check(tenantId, local.heads).catch(() => 'failed' as const);
+    return auditIntegritySchema.parse({ ...local, archive, valid: local.valid && archive !== 'failed' && archive !== 'pending' });
+  }
+
+  async synchronize(auth: AuthContext) {
+    const heads = await withTenantTransaction(this.pool, auth.tenantId, (client) =>
+      this.assertValid(client, auth.tenantId), 'repeatable read');
+    if (!heads.length) throw new DomainError(409,'NO_CHECKPOINT','Create a checkpoint first');
+    await this.archive.check(auth.tenantId, heads, true).catch(() => {
+      throw new DomainError(503,'ARCHIVE_FAILED','Check KMS, bucket retention and object versions before retrying');
+    });
+    await withTenantTransaction(this.pool, auth.tenantId, (client) => client.query(
+      `SELECT platform.activity($1,$2,'audit.anchor.published',id,$3,NULL)
+       FROM audit.checkpoints WHERE checkpoint_no=$4`, [auth.tenantId, auth.userId, newId(), heads.length],
+    ));
+  }
+
+  publicKey() { return { pem: evidenceSigner(this.signingSecret()).pem }; }
+
+  async exportCheckpoint(auth: AuthContext, id: string) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const { rows } = await client.query('SELECT checkpoint_no FROM audit.checkpoints WHERE id=$1', [id]);
+      if (!rows[0]) throw new DomainError(404,'CHECKPOINT_NOT_FOUND','Checkpoint not found');
+      await this.assertValid(client, auth.tenantId);
+      const checkpoints = await client.query(
+        `SELECT canonical_text AS canonical,checkpoint_hash AS hash FROM audit.checkpoints
+         WHERE checkpoint_no<=$1 ORDER BY checkpoint_no`, [rows[0].checkpoint_no]);
+      const events = await client.query(
+        `SELECT e.stream_date::text AS stream,e.entry_hash AS hash,
+          jsonb_build_array(e.id,e.tenant_id,e.actor_id,e.action,e.entity_type,e.entity_id,
+            e.before_state,e.after_state,e.reason,e.correlation_id,e.request_id,e.occurred_at,e.record_number)::text AS canonical
+         FROM audit.checkpoints c CROSS JOIN LATERAL jsonb_array_elements(c.streams) s
+         JOIN audit.audit_events e ON e.stream_date=(s->>'streamDate')::date
+           AND e.record_number<=(s->>'recordCount')::bigint
+         WHERE c.id=$1 AND e.tenant_id=c.tenant_id ORDER BY e.stream_date,e.record_number`, [id]);
+      const evidence = evidenceSigner(this.signingSecret()).sign({
+        format: 'erp-audit-v1', tenantId: auth.tenantId, checkpoints: checkpoints.rows, events: events.rows,
+      });
+      await client.query(`SELECT platform.activity($1,$2,'audit.evidence.export',$3,$4,NULL)`,
+        [auth.tenantId,auth.userId,id,newId()]);
+      return evidence;
+    }, 'repeatable read');
+  }
+
+  private async assertValid(client: PoolClient, tenantId: string) {
+    const result = await this.inspect(client, tenantId);
+    if (!result.valid) throw new DomainError(409,'AUDIT_INTEGRITY_FAILED','Resolve the integrity failure before signing or exporting');
+    return result.heads;
+  }
+
+  private async inspect(client: PoolClient, tenantId: string) {
+      const chainResult = await client.query(
+        `SELECT audit.verify_tenant($1) AS result, count(*)::text AS total,
+          count(*) FILTER (WHERE action='audit.checkpoint.created') AS issued FROM audit.audit_events`, [tenantId]);
       const chain = auditVerificationSchema.parse(chainResult.rows[0]?.result);
+      if (chain.valid && chain.checkedEvents !== Number(chainResult.rows[0]?.total)) {
+        chain.valid = false;
+        chain.reason = 'UNTRACKED_EVENTS';
+      }
 
       const checkpointResult = await client.query(
         'SELECT audit.verify_checkpoints($1) AS result',
@@ -169,9 +243,17 @@ export class AuditService {
           ? { checkpointId: rawCheckpointVerification.checkpointId }
           : {}),
       };
+      if (checkpointVerification.valid && checkpointVerification.checked !== Number(chainResult.rows[0]?.issued)) {
+        checkpointVerification.valid = false;
+        checkpointVerification.reason = 'CHECKPOINT_COUNT_MISMATCH';
+      }
 
       const checkpoints = await client.query(
-        `SELECT canonical_text, checkpoint_hash, previous_checkpoint_hash, signature
+        `SELECT canonical_text, checkpoint_no, checkpoint_hash, previous_checkpoint_hash, signature,
+           CASE WHEN canonical_text::jsonb ? 'signedBy' THEN
+             (canonical_text::jsonb->>'signedBy'=signed_by::text AND canonical_text::jsonb->>'id'=id::text
+              AND canonical_text::jsonb->>'reason' IS NOT DISTINCT FROM reason
+              AND (canonical_text::jsonb->>'capturedAt')::timestamptz=captured_at) ELSE true END AS identity_valid
          FROM audit.checkpoints
          ORDER BY checkpoint_no`,
       );
@@ -189,6 +271,11 @@ export class AuditService {
       if (signatureValid && signingSecret) {
         let previousHash = '';
         for (const row of checkpoints.rows) {
+          if (!row.identity_valid) {
+            signatureValid = false;
+            signatureReason = 'CHECKPOINT_METADATA_MISMATCH';
+            break;
+          }
           if (row.previous_checkpoint_hash !== previousHash) {
             signatureValid = false;
             signatureReason = 'CHECKPOINT_PREVIOUS_HASH_MISMATCH';
@@ -223,12 +310,12 @@ export class AuditService {
           : {}),
       };
 
-      return auditIntegritySchema.parse({
+      return {
         valid: chain.valid && signature.valid,
         events: chain,
         checkpoints: signature,
-      });
-    });
+        heads: checkpoints.rows as Head[],
+      };
   }
 
   private signingSecret(): string {

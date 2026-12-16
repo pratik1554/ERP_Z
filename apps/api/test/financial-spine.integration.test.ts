@@ -1,5 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createHash, createHmac } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { verifyEvidence } from '@erp/platform';
 import { Test } from '@nestjs/testing';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyInstance } from 'fastify';
@@ -644,7 +647,163 @@ describe('financial spine', () => {
     expect(events).toHaveLength(1);
     expect(events[0]?.action.startsWith('audit.checkpoint.')).toBe(true);
   });
+
+  it('exports only the signed checkpoint prefix and verifies it with a separately trusted key', async () => {
+    const checkpoint = (await createCheckpoint(adminToken,'Independent evidence')).json<AuditCheckpointDetail>();
+    const path = `/audit/checkpoints/${checkpoint.id}/export`;
+    expect((await request('POST', path, accountantToken)).statusCode).toBe(403);
+    expect((await request('POST', path, otherTenantToken)).statusCode).toBe(404);
+    const exported = await request('POST', path, auditorToken);
+    expect(exported.statusCode).toBe(201);
+    const key = (await request('GET', '/audit/public-key', auditorToken)).json().pem;
+    const file = exported.json();
+    expect(verifyEvidence(file, key)).toMatchObject({
+      events: checkpoint.eventCount, head: checkpoint.checkpointHash, tenant: seedIds.tenantA,
+    });
+    expect(() => verifyEvidence({ ...file, payload: file.payload + ' ' }, key)).toThrow();
+    const wrong = generateKeyPairSync('ed25519').publicKey.export({ format: 'pem', type: 'spki' }).toString();
+    expect(() => verifyEvidence(file,wrong)).toThrow();
+    expect((await getIntegrity(adminToken)).archive).toBe('unconfigured');
+    expect((await request('POST','/audit/archive',adminToken)).statusCode).toBe(503);
+  });
+
+  it('enforces tenant administration, one-time enrollment, role changes, suspension and session revocation', async () => {
+    const reason = 'Finance team enrollment';
+    const email = 'case@example.test';
+    const password = 'a long test passphrase';
+    const input = { name: 'Case', email, role: 'auditor', reason };
+    expect((await request('POST','/users',accountantToken,input)).statusCode).toBe(403);
+    expect((await request('GET','/users',auditorToken)).statusCode).toBe(403);
+    const created = await request('POST','/users',adminToken,input);
+    expect(created.statusCode).toBe(201);
+    const { id, activationCode } = created.json();
+    const change = { reason, role: 'accountant', enabled: true };
+    expect((await request('PATCH',`/users/${seedIds.admin}`,adminToken,change)).statusCode).toBe(403);
+    expect((await request('PATCH',`/users/${id}`,otherTenantToken,change)).statusCode).toBe(404);
+    expect((await request('GET','/users',otherTenantToken)).body).not.toContain(email);
+    const enrollment = { email, password, code: activationCode };
+    const first = await request('POST','/auth/activate','',enrollment);
+    expect(first.statusCode).toBe(201);
+    expect((await request('POST','/auth/activate','',enrollment)).statusCode).toBe(401);
+    const initial = first.json().accessToken;
+    expect((await request('GET','/audit-events',initial)).statusCode).toBe(200);
+    expect((await request('PATCH',`/users/${id}`,adminToken,change)).statusCode).toBe(200);
+    expect((await request('GET','/accounts',initial)).statusCode).toBe(401);
+    const login = () => request('POST','/auth/login','',{ email,password });
+    const second = (await login()).json();
+    expect(second.role).toBe('accountant');
+    expect((await request('GET','/audit-events',second.accessToken)).statusCode).toBe(403);
+    expect((await request('POST','/auth/logout',second.accessToken)).statusCode).toBe(204);
+    expect((await request('GET','/accounts',second.accessToken)).statusCode).toBe(401);
+    const third = (await login()).json();
+    expect((await request('PATCH',`/users/${id}`,adminToken,{ ...change,enabled:false })).statusCode).toBe(200);
+    expect((await login()).statusCode).toBe(401);
+    expect((await request('GET','/accounts',third.accessToken)).statusCode).toBe(401);
+    await request('PATCH',`/users/${id}`,adminToken,change);
+    const reset = (await request('POST',`/users/${id}/reset`,adminToken,{reason})).json();
+    expect((await login()).statusCode).toBe(401);
+    const resetSession = (await request('POST','/auth/activate','',{ ...enrollment,code:reset.activationCode })).json();
+    const changed = await request('POST','/auth/password',resetSession.accessToken,{ current:password,password:'changed password test' });
+    expect(changed.statusCode).toBe(201);
+    expect((await request('GET','/accounts',resetSession.accessToken)).statusCode).toBe(401);
+    const audit = (await request('GET','/audit-events?limit=200',adminToken)).body;
+    expect(audit).toContain('identity.member.reset');
+    expect(audit).toContain('auth.failed');
+    for (const secret of [password, activationCode,reset.activationCode,initial]) expect(audit).not.toContain(secret);
+    expect((await getIntegrity(adminToken)).valid).toBe(true);
+  });
+
+  it('rolls back user creation when the security audit write fails', async () => {
+    await migrationPool.query(`ALTER TABLE audit.audit_events ADD CONSTRAINT simulate_audit_failure
+      CHECK (action <> 'identity.member.create') NOT VALID`);
+    try {
+      const result = await request('POST','/users',adminToken,{
+        name:'Rollback', email:'rollback@example.test', role:'accountant', reason:'Atomicity test',
+      });
+      expect(result.statusCode).toBe(500);
+      expect((await request('GET','/users',adminToken)).body).not.toContain('rollback@example.test');
+    } finally {
+      await migrationPool.query('ALTER TABLE audit.audit_events DROP CONSTRAINT simulate_audit_failure');
+    }
+  });
+
+  it('uses provider discovery, PKCE, single-use state, nonce, signed ID tokens and local role mapping', async () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa',{ modulusLength:2048 });
+    const json = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    let issuer = '';
+    let nonce = '';
+    let challenge = '';
+    let pkceVerified = false;
+    const provider = createServer(async (req,res) => {
+      res.setHeader('Content-Type','application/json');
+      if (req.url === '/.well-known/openid-configuration') {
+        res.end(JSON.stringify({ issuer, authorization_endpoint:issuer+'/authorize', token_endpoint:issuer+'/token',
+          jwks_uri:issuer+'/keys', id_token_signing_alg_values_supported:['RS256'] }));
+      } else if (req.url === '/keys') {
+        res.end(JSON.stringify({ keys:[{ ...publicKey.export({ format:'jwk' }),kid:'test',use:'sig',alg:'RS256' }] }));
+      } else if (req.url === '/token') {
+        let body = '';
+        for await (const part of req) body += part;
+        const data = new URLSearchParams(body);
+        pkceVerified = createHash('sha256').update(data.get('code_verifier') ?? '').digest('base64url') === challenge;
+        const now = Math.floor(Date.now()/1000);
+        const content = json({ alg:'RS256',kid:'test' })+'.'+json({
+          iss:issuer, aud:'erp', sub:'external-1', nonce, iat:now,exp:now+120, role:'tenant_admin',
+        });
+        const signature = sign('sha256',Buffer.from(content),privateKey);
+        if (data.get('code') === 'invalid') signature[0] = signature[0]! ^ 1;
+        res.end(JSON.stringify({ id_token:content+'.'+signature.toString('base64url'),access_token:'test',token_type:'Bearer' }));
+      } else { res.writeHead(404); res.end(); }
+    });
+    provider.listen(0,'127.0.0.1');
+    await once(provider,'listening');
+    const address = provider.address();
+    if (!address || typeof address === 'string') throw new Error('Missing test issuer');
+    issuer = `http://127.0.0.1:${address.port}`;
+    vi.stubEnv('NODE_ENV','test');
+    vi.stubEnv('OIDC_ISSUER',issuer);
+    vi.stubEnv('OIDC_CLIENT_ID','erp');
+    vi.stubEnv('OIDC_REDIRECT_URI','http://127.0.0.1:5173/');
+    try {
+      const user = await request('POST','/users',adminToken,{ email:'sso@example.test',name:'SSO',
+        role:'auditor',ssoSubject:'external-1',reason:'SSO enrollment' });
+      expect(user.statusCode).toBe(201);
+      expect(user.json().activationCode).toBeNull();
+      vi.stubEnv('AUTH_MODE','desktop');
+      expect((await request('POST','/auth/dev-token','',{email:'dev-admin@example.test'})).statusCode).toBe(404);
+      const begin = async () => {
+        const start = await request('POST','/auth/sso/start','');
+        expect(start.statusCode).toBe(201);
+        const {url,state,binding} = start.json();
+        const params = new URL(url).searchParams;
+        nonce = params.get('nonce')!;
+        challenge = params.get('code_challenge')!;
+        return { state,binding,code:'valid' };
+      };
+      const callback = (data: object) => request('POST','/auth/sso/callback','',data);
+      const first = await begin();
+      expect((await callback({ ...first, binding:'wrong' })).statusCode).toBe(401);
+      nonce = 'wrong';
+      expect((await callback(first)).statusCode).toBe(401);
+      expect((await callback({ ...await begin(),code:'invalid' })).statusCode).toBe(401);
+      const valid = await begin();
+      const response = await callback(valid);
+      expect(response.statusCode).toBe(201);
+      expect(pkceVerified).toBe(true);
+      expect(response.json().role).toBe('auditor');
+      expect((await callback(valid)).statusCode).toBe(401);
+      expect((await request('GET','/users',response.json().accessToken)).statusCode).toBe(403);
+    } finally {
+      provider.close();
+      vi.unstubAllEnvs();
+    }
+  });
 });
+
+function request(method: 'GET' | 'POST' | 'PATCH', path: string, token: string, payload?: object) {
+  return server.inject({ method, url:`/api/v1${path}`, headers:token ? {authorization:`Bearer ${token}`} : {},
+    ...(payload ? {payload} : {}) });
+}
 
 async function periodAction(
   token: string,

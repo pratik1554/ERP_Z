@@ -34,13 +34,12 @@ export class AuthGuard implements CanActivate {
       throw new DomainError(401, 'BEARER_TOKEN_REQUIRED', 'A bearer access token is required');
     }
 
-    const subject = await this.auth.verifyAccessToken(authorization.slice('Bearer '.length));
     const tenantHeader = request.headers['x-tenant-id'];
     if (Array.isArray(tenantHeader)) {
       throw new DomainError(400, 'INVALID_TENANT_HEADER', 'Only one tenant may be selected');
     }
 
-    request.authContext = await this.auth.resolveContext(subject, tenantHeader || undefined);
+    request.authContext = await this.auth.authenticate(authorization.slice('Bearer '.length), tenantHeader || undefined);
     return true;
   }
 }

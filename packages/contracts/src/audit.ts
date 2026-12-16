@@ -82,7 +82,13 @@ export const auditIntegritySchema = z.object({
   valid: z.boolean(),
   events: auditVerificationSchema,
   checkpoints: auditCheckpointVerificationSchema,
+  archive: z.enum(['unconfigured', 'pending', 'verified', 'failed']),
 });
+
+export const evidenceSchema = z.object({
+  algorithm: z.literal('Ed25519'), payload: z.string(), signature: z.string(),
+});
+export const publicKeySchema = z.object({ pem: z.string() });
 
 export type AuditEvent = z.infer<typeof auditEventSchema>;
 export type AuditEventQuery = z.infer<typeof auditEventQuerySchema>;

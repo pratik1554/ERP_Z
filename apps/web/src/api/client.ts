@@ -12,6 +12,13 @@ api.use({
     }
     return request;
   },
+  onResponse({ request, response }) {
+    if (response.status === 401 && accessToken && request.headers.get('Authorization') === `Bearer ${accessToken}`
+      && !request.url.endsWith('/auth/password')) {
+      window.dispatchEvent(new Event('erp:session-ended'));
+    }
+    return response;
+  },
 });
 
 export function setAccessToken(token: string | undefined): void {
