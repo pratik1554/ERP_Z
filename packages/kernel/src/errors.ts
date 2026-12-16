@@ -1,0 +1,73 @@
+export interface FieldViolation {
+  path: string;
+  code: string;
+  message: string;
+}
+
+export class DomainError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+    public readonly violations: FieldViolation[] = [],
+  ) {
+    super(message);
+    this.name = 'DomainError';
+  }
+}
+
+export const databaseErrorCodes: Record<string, { status: number; detail: string }> = {
+  CLOSED_PERIOD: { status: 422, detail: 'The business date is not in an open fiscal period' },
+  PERIOD_NOT_FOUND: { status: 422, detail: 'No fiscal period contains the business date' },
+  UNBALANCED_JOURNAL: { status: 422, detail: 'Total debits must equal total credits and be greater than zero' },
+  INVALID_ACCOUNT: { status: 422, detail: 'One or more accounts are invalid or inactive' },
+  INVALID_LINES: { status: 422, detail: 'Journal lines are invalid' },
+  INVALID_CURRENCY: { status: 422, detail: 'Currency must match the tenant base currency in this slice' },
+  JOURNAL_NOT_FOUND: { status: 404, detail: 'Journal entry not found' },
+  JOURNAL_ALREADY_REVERSED: { status: 409, detail: 'Journal entry has already been reversed' },
+  INVALID_REVERSAL: { status: 422, detail: 'Reversal lines must exactly mirror the original journal' },
+  IDEMPOTENCY_CONFLICT: { status: 409, detail: 'The idempotency key was already used with a different request' },
+  TENANT_CONTEXT_REQUIRED: { status: 500, detail: 'Tenant database context is missing or invalid' },
+  TENANT_NOT_FOUND: { status: 404, detail: 'Tenant not found' },
+  ACTOR_NOT_MEMBER: { status: 403, detail: 'The actor is not a member of the tenant' },
+  PERIOD_ADMIN_REQUIRED: { status: 403, detail: 'Only a tenant administrator can manage fiscal periods' },
+  PERIOD_OVERLAP: { status: 409, detail: 'The fiscal period overlaps an existing period' },
+  PERIOD_ALREADY_EXISTS: { status: 409, detail: 'The fiscal period already exists' },
+  INVALID_PERIOD_RANGE: { status: 422, detail: 'The fiscal period range is invalid' },
+  INVALID_PERIOD_TRANSITION: { status: 422, detail: 'The requested fiscal-period status transition is not permitted' },
+  PERIOD_STATUS_UNCHANGED: { status: 409, detail: 'The fiscal period is already in the requested status' },
+  EARLIER_PERIOD_OPEN: { status: 422, detail: 'All earlier fiscal periods must be hard closed first' },
+  LATER_PERIOD_CLOSED: { status: 422, detail: 'A later fiscal period is closed; reopen it first' },
+  CHECKPOINT_ADMIN_REQUIRED: { status: 403, detail: 'Only a tenant administrator can create audit checkpoints' },
+  INVALID_CHECKPOINT_DOCUMENT: { status: 422, detail: 'The audit checkpoint document is invalid' },
+  INVALID_CHECKPOINT_SIGNATURE: { status: 422, detail: 'The audit checkpoint signature is malformed' },
+  CHECKPOINT_SEQUENCE_CONFLICT: { status: 409, detail: 'The audit checkpoint sequence changed while it was being signed' },
+  CHECKPOINT_HASH_MISMATCH: { status: 409, detail: 'The audit checkpoint hash does not match the signed document' },
+  CHECKPOINT_SNAPSHOT_STALE: { status: 409, detail: 'The audit chain changed while the checkpoint was being signed' },
+  AUDIT_CHECKPOINT_APPEND_ONLY: { status: 403, detail: 'Audit checkpoints are append-only' },
+  OUTBOX_EVENT_NOT_FOUND: { status: 404, detail: 'Outbox event not found' },
+};
+
+export function isDatabaseError(error: unknown): error is { code: string; message: string } {
+  return typeof error === 'object' && error !== null && 'code' in error && 'message' in error;
+}
+
+export function mapDatabaseError(error: unknown): never {
+  if (isDatabaseError(error)) {
+    const code = error.message.trim().split('\n')[0] ?? '';
+    const mapped = databaseErrorCodes[code];
+    if (mapped) {
+      throw new DomainError(mapped.status, code, mapped.detail);
+    }
+    if (error.code === '23505') {
+      throw new DomainError(409, 'UNIQUE_CONSTRAINT_VIOLATION', 'The operation conflicts with an existing record');
+    }
+    if (error.code === '23P01') {
+      throw new DomainError(409, 'PERIOD_OVERLAP', 'The fiscal period overlaps an existing period');
+    }
+    if (error.code === '42501') {
+      throw new DomainError(403, 'DATABASE_PERMISSION_DENIED', 'The operation is not permitted');
+    }
+  }
+  throw error;
+}

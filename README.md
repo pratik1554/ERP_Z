@@ -1,0 +1,163 @@
+# ERP — Financial Control Plane
+
+A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, Zod/OpenAPI 3.1, React/Mantine, and a worker process. The existing DNS repository is not used or modified.
+
+## Implemented in this slice
+
+- Tenant resolution from authenticated memberships.
+- Development JWT authentication; production-mode JWKS verification path.
+- PostgreSQL Row-Level Security with transaction-local tenant context.
+- Constrained `finance.post_journal` PostgreSQL function.
+- Exact decimal-string journal lines and balanced-entry enforcement.
+- Gapless journal numbering per tenant, series, and fiscal year.
+- Idempotency records committed atomically with the journal.
+- Reversal by linked reposting; posted journals are never updated.
+- Fiscal-period lifecycle: creation, overlap exclusion, chronological hard close, controlled reopen, and posting rejection for closed periods.
+- Profit-and-loss and balance-sheet statements with balanced-assets verification.
+- Atomic audit event and outbox event in the same transaction.
+- Per-tenant, per-day hash-chained audit streams and verification.
+- Signed audit checkpoints: canonical snapshot, SHA-256 hash chain, HMAC-SHA256 signature, append-only storage, and combined integrity verification.
+- Filtered audit-event queries and checkpoint inspection in the API and UI.
+- Journal register with date filters, reversal state, linked corrections, and line-level inspection.
+- Trial balance from posted journal lines.
+- OpenAPI 3.1 generated from Zod DTOs and a generated browser client.
+- Real-PostgreSQL integration tests, including cross-tenant denial, period controls, statement math, checkpoint tamper detection, and append-only enforcement.
+
+## Deliberately not claimed as complete
+
+This is a vertical control slice, not a production ERP. The following controls and modules are still ahead:
+
+- External KMS-signed WORM anchoring and independent signed evidence export. Checkpoints are currently signed with an application-held HMAC key and stored in PostgreSQL.
+- Keycloak realm/client setup and production SSO hardening.
+- Full audit coverage for every administrative, security, migration, and read/export action.
+- Inventory, Procurement, Sales, statutory integrations, migration tooling, and production close.
+- pg-boss adoption; the current worker uses the outbox functions directly.
+- Infrastructure deployment, PITR restore drills, and load testing.
+- Playwright browser tests and accessibility automation.
+
+## Repository layout
+
+```text
+apps/
+  api/                 NestJS composition root, OpenAPI generation, HTTP tests
+  web/                 React/Mantine workspace with ledger, reports, periods, audit tabs
+  worker/              Outbox worker entrypoint
+modules/
+  platform/            Authentication, roles, audit queries, checkpoints, correlation, errors
+  finance/             Journal posting, reversal, accounts, periods, statements
+packages/
+  contracts/           Zod API contracts and shared types
+  db/                  Pool, tenant transactions, SQL migrations, seed
+  kernel/              UUIDs, money, request hashing, domain errors
+  testing/             Real PostgreSQL 18.7 test harness
+```
+
+## Prerequisites
+
+- Node.js 26.14+; 26.15.0 is the pinned production target (`.nvmrc`).
+- pnpm 12.29.0.
+- Docker is optional for local development and is the normal PostgreSQL path.
+- Integration tests do not need Docker: they start a real PostgreSQL 18.7 binary through `embedded-postgres`.
+
+## Quick start
+
+### 1. Install and build
+
+```powershell
+pnpm install
+pnpm build
+```
+
+### 2. Start PostgreSQL and apply the schema
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d postgres
+pnpm migrate
+pnpm seed
+```
+
+`AUDIT_CHECKPOINT_SECRET` must be at least 32 characters. In production it belongs in a secrets manager and must not be shipped with the application image.
+
+If Docker is unavailable, start a real embedded PostgreSQL instance together with the applications:
+
+```powershell
+pnpm dev:embedded
+```
+
+Or run only the integration suite, which starts and migrates its own real PostgreSQL instance:
+
+```powershell
+pnpm --filter @erp/api test
+```
+
+### 3. Run the applications
+
+```powershell
+pnpm dev
+```
+
+- Web: <http://127.0.0.1:5173>
+- API: <http://127.0.0.1:3000/api/v1>
+- OpenAPI UI: <http://127.0.0.1:3000/api/v1/docs>
+
+Development sign-in emails:
+
+- `dev-accountant@example.test`
+- `dev-admin@example.test`
+- `dev-auditor@example.test`
+- `other-admin@example.test` for the second tenant
+
+The development token endpoint is disabled when `NODE_ENV=production` or `AUTH_MODE=production`.
+
+## Verify
+
+```powershell
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+The integration suite proves:
+
+1. Public health and protected financial routes.
+2. Balanced journal posting.
+3. Idempotent response replay and request-hash conflict.
+4. Unbalanced-entry rejection and rejection of JSON-number money.
+5. Closed-period rejection without consuming a journal number.
+6. Linked reversal and zero net account balances.
+7. Cross-tenant denial through both API membership checks and RLS.
+8. Role-based write denial and auditor-only audit reads.
+9. Direct audit mutation denial and tamper detection.
+10. Outbox claim and publication through the worker role.
+11. Profit-and-loss and balance-sheet math, including balance-sheet equality.
+12. Period creation, overlap rejection, chronological close/reopen, and admin-only period control.
+13. Signed checkpoint creation, hash/signature verification, tamper detection, append-only denial, and cross-tenant hiding.
+14. Bounded audit-event filtering by action prefix.
+15. Journal register ordering, date filters, decimal-string lines, and tenant isolation.
+
+## Security and accounting boundaries
+
+- Money is a decimal string at API, UI, service, and database boundaries.
+- Controllers contain no posting SQL.
+- The application role receives read permissions only on permitted tables; posting is executed through the database function.
+- Journal, audit, idempotency, and outbox writes commit atomically.
+- RLS uses `set_config('app.tenant_id', tenantId, true)` inside every tenant transaction.
+- Checkpoint documents are canonical JSON; the hash covers the document plus the previous checkpoint hash, and the HMAC signature covers the same material.
+- Checkpoint rows reject UPDATE and DELETE through both permissions and a database trigger.
+- Development role passwords in the migration are local-only bootstrap credentials and must be replaced by the deployment role-provisioning process.
+- Pino/OTel logs are operational telemetry, not the evidentiary audit trail.
+
+## Adding a module
+
+1. Define aggregates, invariants, permissions, and audit event types.
+2. Create a workspace package with only public-contract dependencies.
+3. Add additive SQL migrations and RLS policies.
+4. Add Zod contracts, Nest controllers, jobs, events, and read models.
+5. Add the inherited RLS/idempotency/audit/invariant tests.
+6. Add permission-aware UI routes and generated client usage.
+7. Register behind a tenant feature flag.
+8. Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`.
+
+See `docs/adr/` for the architectural decisions.

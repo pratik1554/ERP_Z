@@ -1,0 +1,229 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { CurrentAuth, Roles } from '@erp/platform';
+import { newId } from '@erp/kernel';
+import { DomainError } from '@erp/kernel';
+import {
+  accountSchema,
+  balanceSheetQuerySchema,
+  balanceSheetSchema,
+  createFiscalPeriodRequestSchema,
+  fiscalPeriodParamsSchema,
+  fiscalPeriodSchema,
+  journalEntrySchema,
+  journalIdParamsSchema,
+  journalListQuerySchema,
+  periodActionRequestSchema,
+  postJournalRequestSchema,
+  postJournalResponseSchema,
+  profitAndLossQuerySchema,
+  profitAndLossSchema,
+  reverseJournalRequestSchema,
+  trialBalanceQuerySchema,
+  trialBalanceSchema,
+  type AuthContext,
+  type BalanceSheetQuery,
+  type CreateFiscalPeriodRequest,
+  type JournalListQuery,
+  type PeriodActionRequest,
+  type PostJournalRequest,
+  type ProfitAndLossQuery,
+  type ReverseJournalRequest,
+  type TrialBalanceQuery,
+} from '@erp/contracts';
+import { createZodDto, ZodResponse } from 'nestjs-zod';
+import type { FastifyRequest } from 'fastify';
+import { FinanceService } from './finance.service.js';
+
+class PostJournalRequestDto extends createZodDto(postJournalRequestSchema) {}
+class ReverseJournalRequestDto extends createZodDto(reverseJournalRequestSchema) {}
+class JournalIdParamsDto extends createZodDto(journalIdParamsSchema) {}
+class JournalListQueryDto extends createZodDto(journalListQuerySchema) {}
+class TrialBalanceQueryDto extends createZodDto(trialBalanceQuerySchema) {}
+class PostJournalResponseDto extends createZodDto(postJournalResponseSchema) {}
+class JournalEntryDto extends createZodDto(journalEntrySchema) {}
+class AccountDto extends createZodDto(accountSchema) {}
+class TrialBalanceDto extends createZodDto(trialBalanceSchema) {}
+class CreateFiscalPeriodRequestDto extends createZodDto(createFiscalPeriodRequestSchema) {}
+class PeriodActionRequestDto extends createZodDto(periodActionRequestSchema) {}
+class FiscalPeriodParamsDto extends createZodDto(fiscalPeriodParamsSchema) {}
+class FiscalPeriodDto extends createZodDto(fiscalPeriodSchema) {}
+class ProfitAndLossQueryDto extends createZodDto(profitAndLossQuerySchema) {}
+class ProfitAndLossDto extends createZodDto(profitAndLossSchema) {}
+class BalanceSheetQueryDto extends createZodDto(balanceSheetQuerySchema) {}
+class BalanceSheetDto extends createZodDto(balanceSheetSchema) {}
+
+@ApiTags('finance')
+@ApiBearerAuth()
+@Controller()
+export class FinanceController {
+  constructor(private readonly finance: FinanceService) {}
+
+  @Get('accounts')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: [AccountDto] })
+  accounts(@CurrentAuth() auth: AuthContext) {
+    return this.finance.listAccounts(auth);
+  }
+
+  @Post('journals')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiHeader({ name: 'X-Tenant-ID', required: false })
+  @Roles('tenant_admin', 'accountant')
+  @ZodResponse({ status: 201, type: PostJournalResponseDto })
+  postJournal(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: PostJournalRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.postJournal(
+      auth,
+      body as PostJournalRequest,
+      idempotencyKey,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Get('journals')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: [JournalEntryDto] })
+  journals(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: JournalListQueryDto,
+  ) {
+    return this.finance.listJournals(auth, query as JournalListQuery);
+  }
+
+  @Get('journals/:id')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: JournalEntryDto })
+  async journal(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: JournalIdParamsDto,
+  ) {
+    const journal = await this.finance.getJournal(auth, params.id);
+    if (!journal) {
+      throw new DomainError(404, 'JOURNAL_NOT_FOUND', 'Journal entry not found');
+    }
+    return journal;
+  }
+
+  @Post('journals/:id/reverse')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiHeader({ name: 'X-Tenant-ID', required: false })
+  @Roles('tenant_admin', 'accountant')
+  @ZodResponse({ status: 201, type: PostJournalResponseDto })
+  reverse(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: JournalIdParamsDto,
+    @Body() body: ReverseJournalRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.reverseJournal(
+      auth,
+      params.id,
+      body as ReverseJournalRequest,
+      idempotencyKey,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Get('trial-balance')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: TrialBalanceDto })
+  trialBalance(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: TrialBalanceQueryDto,
+  ) {
+    return this.finance.getTrialBalance(auth, (query as TrialBalanceQuery).asOf);
+  }
+
+  @Get('periods')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: [FiscalPeriodDto] })
+  periods(@CurrentAuth() auth: AuthContext) {
+    return this.finance.listPeriods(auth);
+  }
+
+  @Post('periods')
+  @Roles('tenant_admin')
+  @ZodResponse({ status: 201, type: FiscalPeriodDto })
+  createPeriod(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: CreateFiscalPeriodRequestDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.createPeriod(
+      auth,
+      body as CreateFiscalPeriodRequest,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Post('periods/:id/close')
+  @Roles('tenant_admin')
+  @ZodResponse({ status: 200, type: FiscalPeriodDto })
+  closePeriod(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: FiscalPeriodParamsDto,
+    @Body() body: PeriodActionRequestDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.setPeriodStatus(
+      auth,
+      params.id,
+      'hard_closed',
+      (body as PeriodActionRequest).reason,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Post('periods/:id/reopen')
+  @Roles('tenant_admin')
+  @ZodResponse({ status: 200, type: FiscalPeriodDto })
+  reopenPeriod(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: FiscalPeriodParamsDto,
+    @Body() body: PeriodActionRequestDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.setPeriodStatus(
+      auth,
+      params.id,
+      'open',
+      (body as PeriodActionRequest).reason,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Get('reports/profit-and-loss')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: ProfitAndLossDto })
+  profitAndLoss(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: ProfitAndLossQueryDto,
+  ) {
+    return this.finance.getProfitAndLoss(auth, query as ProfitAndLossQuery);
+  }
+
+  @Get('reports/balance-sheet')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: BalanceSheetDto })
+  balanceSheet(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: BalanceSheetQueryDto,
+  ) {
+    return this.finance.getBalanceSheet(auth, query as BalanceSheetQuery);
+  }
+}
