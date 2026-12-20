@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { verifyEvidence } from '@erp/platform';
@@ -26,7 +26,7 @@ import type {
   ProfitAndLoss,
   TrialBalance,
 } from '@erp/contracts';
-import { compareMoney } from '@erp/kernel';
+import { compareMoney, mapDatabaseError } from '@erp/kernel';
 import { AppModule } from '../src/app.module.js';
 
 let database: TestDatabase;
@@ -311,14 +311,36 @@ describe('financial spine', () => {
       }),
     ).rejects.toMatchObject({ code: '42501' });
 
+    // The append-only trigger holds even for the role that owns the tables.
+    const appendOnly = { code: 'P0001', message: 'AUDIT_EVENTS_APPEND_ONLY' };
+    await expect(
+      migrationPool.query("UPDATE audit.audit_events SET reason = 'forbidden'"),
+    ).rejects.toMatchObject(appendOnly);
+    await expect(
+      migrationPool.query('DELETE FROM audit.audit_events'),
+    ).rejects.toMatchObject(appendOnly);
+    await expect(
+      migrationPool.query('TRUNCATE audit.audit_events'),
+    ).rejects.toMatchObject(appendOnly);
+
+    const whileTriggerDisabled = async (statement: () => Promise<unknown>) => {
+      await migrationPool.query('ALTER TABLE audit.audit_events DISABLE TRIGGER audit_events_append_only');
+      try {
+        await statement();
+      } finally {
+        await migrationPool.query('ALTER TABLE audit.audit_events ENABLE TRIGGER audit_events_append_only');
+      }
+    };
+    const setFirstReason = (reason: string) => migrationPool.query(
+      'UPDATE audit.audit_events SET reason = $1 WHERE id = (SELECT id FROM audit.audit_events ORDER BY occurred_at LIMIT 1)',
+      [reason],
+    );
+
     const original = await migrationPool.query(
       'SELECT reason FROM audit.audit_events ORDER BY occurred_at LIMIT 1',
     );
     const originalReason = original.rows[0]?.reason;
-    await migrationPool.query(
-      'UPDATE audit.audit_events SET reason = $1 WHERE id = (SELECT id FROM audit.audit_events ORDER BY occurred_at LIMIT 1)',
-      ['tampered'],
-    );
+    await whileTriggerDisabled(() => setFirstReason('tampered'));
 
     const tampered = await withTenantTransaction(appPool, seedIds.tenantA, async (client) => {
       const result = await client.query('SELECT audit.verify_tenant($1) AS result', [seedIds.tenantA]);
@@ -326,10 +348,7 @@ describe('financial spine', () => {
     });
     expect(tampered.valid).toBe(false);
 
-    await migrationPool.query(
-      'UPDATE audit.audit_events SET reason = $1 WHERE id = (SELECT id FROM audit.audit_events ORDER BY occurred_at LIMIT 1)',
-      [originalReason],
-    );
+    await whileTriggerDisabled(() => setFirstReason(originalReason));
     const restored = await withTenantTransaction(appPool, seedIds.tenantA, async (client) => {
       const result = await client.query('SELECT audit.verify_tenant($1) AS result', [seedIds.tenantA]);
       return result.rows[0]?.result;
@@ -366,6 +385,105 @@ describe('financial spine', () => {
       ['Concurrent sale'],
     );
     expect(result.rows[0]?.count).toBe(1);
+  });
+
+  it('keeps journal numbering gapless and the audit chain valid under concurrent posting', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 40 }, (_, index) =>
+        postJournal(accountantToken, `concurrent-distinct-${index}`, {
+          ...journalBody,
+          description: `Concurrent distinct ${index}`,
+          // Alternating directions keep account balances unchanged for later tests.
+          lines: index % 2 === 0 ? journalBody.lines : [
+            { accountId: seedIds.revenueA, debit: '100.00', credit: '0', description: 'Revenue' },
+            { accountId: seedIds.cashA, debit: '0', credit: '100.00', description: 'Cash receipt' },
+          ],
+        }),
+      ),
+    );
+    expect(responses.every((response) => response.statusCode === 201)).toBe(true);
+
+    const numbering = await migrationPool.query(
+      `SELECT count(*)::integer AS entries, min(entry_number)::integer AS first,
+              max(entry_number)::integer AS last
+       FROM finance.journal_entries WHERE tenant_id = $1 AND fiscal_year = 2026`,
+      [seedIds.tenantA],
+    );
+    expect(numbering.rows[0]?.last - numbering.rows[0]?.first + 1).toBe(numbering.rows[0]?.entries);
+
+    const chain = await withTenantTransaction(appPool, seedIds.tenantA, async (client) => {
+      const result = await client.query('SELECT audit.verify_tenant($1) AS result', [seedIds.tenantA]);
+      return result.rows[0]?.result;
+    });
+    expect(chain.valid).toBe(true);
+  });
+
+  it('fails fast with a retryable error when a write waits on a busy audit stream', async () => {
+    const settings = await appPool.query(
+      `SELECT current_setting('lock_timeout') AS lock_timeout,
+              current_setting('idle_in_transaction_session_timeout') AS idle_timeout,
+              current_setting('statement_timeout')::interval::text AS statement_timeout`,
+    );
+    expect(settings.rows[0]).toEqual({
+      lock_timeout: '5s',
+      idle_timeout: '30s',
+      statement_timeout: '00:01:00',
+    });
+
+    let busyError: unknown;
+    const blocker = await migrationPool.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(
+        `INSERT INTO audit.audit_streams (tenant_id, stream_date)
+         VALUES ($1, (now() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING`,
+        [seedIds.tenantA],
+      );
+      await blocker.query(
+        `SELECT 1 FROM audit.audit_streams
+         WHERE tenant_id = $1 AND stream_date = (now() AT TIME ZONE 'UTC')::date
+         FOR UPDATE`,
+        [seedIds.tenantA],
+      );
+
+      const client = await appPool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL lock_timeout = '200ms'");
+        await client.query('SELECT set_config($1, $2, true)', ['app.tenant_id', seedIds.tenantA]);
+        await client.query(
+          `SELECT finance.post_journal(
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, NULL, NULL, $12, $13
+           )`,
+          [
+            randomUUID(), randomUUID(), randomUUID(), seedIds.tenantA, seedIds.accountant,
+            `busy-${randomUUID()}`, '0'.repeat(64), '2026-12-15', 'Busy journal', 'INR',
+            JSON.stringify([
+              { account_id: seedIds.cashA, debit: '100.00', credit: '0', description: 'Cash receipt' },
+              { account_id: seedIds.revenueA, debit: '0', credit: '100.00', description: 'Revenue' },
+            ]),
+            randomUUID(), randomUUID(),
+          ],
+        ).catch((error: unknown) => {
+          busyError = error;
+        });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+
+    expect(busyError).toMatchObject({ code: '55P03' });
+    let mapped: unknown;
+    try {
+      mapDatabaseError(busyError);
+    } catch (error) {
+      mapped = error;
+    }
+    expect(mapped).toMatchObject({ status: 503, code: 'DATABASE_BUSY' });
   });
 
   it('claims and marks outbox events through the worker role', async () => {
@@ -627,6 +745,10 @@ describe('financial spine', () => {
         await client.query('DELETE FROM audit.checkpoints');
       }),
     ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      migrationPool.query('TRUNCATE audit.checkpoints'),
+    ).rejects.toMatchObject({ code: 'P0001', message: 'AUDIT_CHECKPOINT_APPEND_ONLY' });
 
     const crossTenant = await server.inject({
       method: 'GET',

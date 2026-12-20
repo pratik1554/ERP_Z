@@ -19,6 +19,18 @@ export const seedIds = {
   equityB: '01900000-0000-7000-8000-000000000204',
   revenueB: '01900000-0000-7000-8000-000000000205',
   expenseB: '01900000-0000-7000-8000-000000000206',
+  warehouseMainA: '01900000-0000-7000-8000-000000000301',
+  warehouseEastA: '01900000-0000-7000-8000-000000000302',
+  warehouseMainB: '01900000-0000-7000-8000-000000000311',
+  itemA1: '01900000-0000-7000-8000-000000000401',
+  itemA2: '01900000-0000-7000-8000-000000000402',
+  itemB1: '01900000-0000-7000-8000-000000000411',
+  supplierA1: '01900000-0000-7000-8000-000000000501',
+  supplierA2: '01900000-0000-7000-8000-000000000502',
+  supplierB1: '01900000-0000-7000-8000-000000000511',
+  customerA1: '01900000-0000-7000-8000-000000000601',
+  customerA2: '01900000-0000-7000-8000-000000000602',
+  customerB1: '01900000-0000-7000-8000-000000000611',
 } as const;
 
 const accounts = [
@@ -105,6 +117,62 @@ export async function seedDatabase(pool: Pool): Promise<void> {
           [accountIds[index], tenantId, code, name, type, ownerId],
         );
       }
+    }
+
+    const warehouses = [
+      [seedIds.warehouseMainA, seedIds.tenantA, 'MAIN', 'Main Warehouse', seedIds.admin],
+      [seedIds.warehouseEastA, seedIds.tenantA, 'EAST', 'East Distribution Hub', seedIds.admin],
+      [seedIds.warehouseMainB, seedIds.tenantB, 'MAIN', 'Main Warehouse', seedIds.otherAdmin],
+    ] as const;
+    for (const [id, tenantId, code, name, createdBy] of warehouses) {
+      await client.query(
+        `INSERT INTO inventory.warehouses (id, tenant_id, code, name, created_by)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (tenant_id, code) DO NOTHING`,
+        [id, tenantId, code, name, createdBy],
+      );
+    }
+
+    const items = [
+      [seedIds.itemA1, seedIds.tenantA, 'SKU-1001', 'Steel Bearing 6204', 'each', seedIds.admin],
+      [seedIds.itemA2, seedIds.tenantA, 'SKU-1002', 'Hydraulic Oil 20L', 'drum', seedIds.admin],
+      [seedIds.itemB1, seedIds.tenantB, 'SKU-2001', 'Copper Wire 100m', 'roll', seedIds.otherAdmin],
+    ] as const;
+    for (const [id, tenantId, sku, name, unit, createdBy] of items) {
+      await client.query(
+        `INSERT INTO inventory.items (id, tenant_id, sku, name, unit, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (tenant_id, sku) DO NOTHING`,
+        [id, tenantId, sku, name, unit, createdBy],
+      );
+    }
+
+    const suppliers = [
+      [seedIds.supplierA1, seedIds.tenantA, 'SUP-001', 'Acme Industrial Supplies', 'orders@acme-supplies.test', 30, seedIds.admin],
+      [seedIds.supplierA2, seedIds.tenantA, 'SUP-002', 'Northstar Lubricants', 'sales@northstar.test', 45, seedIds.admin],
+      [seedIds.supplierB1, seedIds.tenantB, 'SUP-101', 'Other Tenant Supply Co', 'contact@other-supply.test', 30, seedIds.otherAdmin],
+    ] as const;
+    for (const [id, tenantId, code, name, email, paymentTermsDays, createdBy] of suppliers) {
+      await client.query(
+        `INSERT INTO procurement.suppliers (id, tenant_id, code, name, email, payment_terms_days, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (tenant_id, code) DO NOTHING`,
+        [id, tenantId, code, name, email, paymentTermsDays, createdBy],
+      );
+    }
+
+    const customers = [
+      [seedIds.customerA1, seedIds.tenantA, 'CUS-001', 'Bharat Engineering Works', 'accounts@bharat-eng.test', 30, seedIds.admin],
+      [seedIds.customerA2, seedIds.tenantA, 'CUS-002', 'Deccan Machine Tools', 'finance@deccan-tools.test', 45, seedIds.admin],
+      [seedIds.customerB1, seedIds.tenantB, 'CUS-101', 'Other Tenant Customer', 'billing@other-customer.test', 30, seedIds.otherAdmin],
+    ] as const;
+    for (const [id, tenantId, code, name, email, paymentTermsDays, createdBy] of customers) {
+      await client.query(
+        `INSERT INTO sales.customers (id, tenant_id, code, name, email, payment_terms_days, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (tenant_id, code) DO NOTHING`,
+        [id, tenantId, code, name, email, paymentTermsDays, createdBy],
+      );
     }
 
     for (const tenantId of [seedIds.tenantA, seedIds.tenantB]) {

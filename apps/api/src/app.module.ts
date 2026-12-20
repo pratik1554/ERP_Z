@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { FinanceModule } from '@erp/finance';
+import { InventoryModule } from '@erp/inventory';
+import { ProcurementModule } from '@erp/procurement';
+import { SalesModule } from '@erp/sales';
 import {
   AuthGuard,
   CorrelationInterceptor,
@@ -31,6 +34,9 @@ import { DatabaseModule } from './database.module.js';
     DatabaseModule,
     PlatformModule,
     FinanceModule,
+    InventoryModule,
+    ProcurementModule,
+    SalesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

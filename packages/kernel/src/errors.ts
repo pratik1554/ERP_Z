@@ -48,7 +48,51 @@ export const databaseErrorCodes: Record<string, { status: number; detail: string
   CHECKPOINT_HASH_MISMATCH: { status: 409, detail: 'The audit checkpoint hash does not match the signed document' },
   CHECKPOINT_SNAPSHOT_STALE: { status: 409, detail: 'The audit chain changed while the checkpoint was being signed' },
   AUDIT_CHECKPOINT_APPEND_ONLY: { status: 403, detail: 'Audit checkpoints are append-only' },
+  AUDIT_EVENTS_APPEND_ONLY: { status: 403, detail: 'Audit events are append-only' },
   OUTBOX_EVENT_NOT_FOUND: { status: 404, detail: 'Outbox event not found' },
+  INVENTORY_WRITE_FORBIDDEN: { status: 403, detail: 'Only administrators and accountants can modify inventory' },
+  WAREHOUSE_EXISTS: { status: 409, detail: 'A warehouse with this code already exists' },
+  ITEM_EXISTS: { status: 409, detail: 'An item with this SKU already exists' },
+  INVALID_WAREHOUSE: { status: 422, detail: 'One or more warehouses are invalid or inactive' },
+  INVALID_ITEM: { status: 422, detail: 'One or more items are invalid or inactive' },
+  INVALID_STOCK_LINES: { status: 422, detail: 'Stock entry lines are invalid' },
+  INSUFFICIENT_STOCK: { status: 422, detail: 'The warehouse does not have enough stock for this entry' },
+  PROCUREMENT_WRITE_FORBIDDEN: { status: 403, detail: 'Only administrators and accountants can modify procurement' },
+  SUPPLIER_EXISTS: { status: 409, detail: 'A supplier with this code already exists' },
+  SUPPLIER_NOT_FOUND: { status: 404, detail: 'Supplier not found' },
+  SUPPLIER_INACTIVE: { status: 422, detail: 'The supplier is inactive' },
+  PURCHASE_ORDER_NOT_FOUND: { status: 404, detail: 'Purchase order not found' },
+  INVALID_EXPECTED_DATE: { status: 422, detail: 'Expected date must not be before the order date' },
+  INVALID_PURCHASE_ORDER_LINES: { status: 422, detail: 'Purchase order lines are invalid' },
+  PURCHASE_ORDER_NOT_DRAFT: { status: 409, detail: 'Only draft purchase orders can be approved' },
+  PURCHASE_ORDER_NOT_CANCELLABLE: { status: 409, detail: 'Only draft or approved purchase orders can be cancelled' },
+  PURCHASE_ORDER_NOT_APPROVED: { status: 422, detail: 'Purchase order must be approved before receiving' },
+  PURCHASE_ORDER_NOT_RECEIVABLE: { status: 409, detail: 'The purchase order cannot receive more goods in its current status' },
+  INVALID_RECEIPT_LINES: { status: 422, detail: 'Goods receipt lines are invalid' },
+  OVER_RECEIPT: { status: 422, detail: 'Received quantity exceeds the remaining purchase-order quantity' },
+  SALES_WRITE_FORBIDDEN: { status: 403, detail: 'Only administrators and accountants can modify sales' },
+  CUSTOMER_EXISTS: { status: 409, detail: 'A customer with this code already exists' },
+  CUSTOMER_NOT_FOUND: { status: 404, detail: 'Customer not found' },
+  CUSTOMER_INACTIVE: { status: 422, detail: 'The customer is inactive' },
+  SALES_ORDER_NOT_FOUND: { status: 404, detail: 'Sales order not found' },
+  INVALID_SALES_ORDER_LINES: { status: 422, detail: 'Sales order lines are invalid' },
+  SALES_ORDER_NOT_DRAFT: { status: 409, detail: 'Only draft sales orders can be approved' },
+  SALES_ORDER_NOT_CANCELLABLE: { status: 409, detail: 'Only draft or approved sales orders can be cancelled' },
+  SALES_ORDER_NOT_APPROVED: { status: 422, detail: 'Sales order must be approved before shipping' },
+  SALES_ORDER_NOT_SHIPPABLE: { status: 409, detail: 'The sales order cannot ship more goods in its current status' },
+  INVALID_SHIPMENT_LINES: { status: 422, detail: 'Shipment lines are invalid' },
+  OVER_SHIPMENT: { status: 422, detail: 'Shipped quantity exceeds the remaining sales-order quantity' },
+  SHIPMENT_NOT_FOUND: { status: 404, detail: 'Shipment not found' },
+  SHIPMENT_ALREADY_INVOICED: { status: 409, detail: 'This shipment has already been invoiced' },
+  INVALID_DUE_DATE: { status: 422, detail: 'Due date must not be before the invoice date' },
+  INVALID_INVOICE_LINES: { status: 422, detail: 'Invoice lines must total more than zero' },
+  ACCOUNT_MAPPING_MISSING: { status: 422, detail: 'The tenant chart of accounts is missing a required standard account' },
+  INVOICE_NOT_FOUND: { status: 404, detail: 'Invoice not found' },
+  INVOICE_NOT_POSTED: { status: 409, detail: 'Only a posted invoice can receive payment' },
+  INVOICE_NOT_CANCELLABLE: { status: 409, detail: 'Only a posted invoice can be cancelled' },
+  INVOICE_HAS_RECEIPTS: { status: 409, detail: 'An invoice with customer receipts cannot be cancelled' },
+  INVALID_RECEIPT_AMOUNT: { status: 422, detail: 'Receipt amount must be greater than zero' },
+  RECEIPT_OVERPAYMENT: { status: 422, detail: 'Receipt exceeds the outstanding invoice amount' },
 };
 
 export function isDatabaseError(error: unknown): error is { code: string; message: string } {
@@ -70,6 +114,14 @@ export function mapDatabaseError(error: unknown): never {
     }
     if (error.code === '42501') {
       throw new DomainError(403, 'DATABASE_PERMISSION_DENIED', 'The operation is not permitted');
+    }
+    // Lock waits and idle-in-transaction limits are session settings on the
+    // application roles. A timed-out write is safe to retry: nothing committed.
+    if (error.code === '55P03' || error.code === '25P03') {
+      throw new DomainError(503, 'DATABASE_BUSY', 'The database is busy. Retry the request');
+    }
+    if (error.code === '57014') {
+      throw new DomainError(503, 'STATEMENT_TIMEOUT', 'The database statement timed out. Retry the request');
     }
   }
   throw error;

@@ -23,6 +23,11 @@ A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, 
 - Trial balance from posted journal lines.
 - OpenAPI 3.1 generated from Zod DTOs and a generated browser client.
 - Real-PostgreSQL integration tests, including cross-tenant denial, period controls, statement math, checkpoint tamper detection, and append-only enforcement.
+- Inventory warehouses/items, immutable stock receipts/issues/transfers, balances, and insufficient-stock protection.
+- Procurement suppliers, purchase-order approval/cancellation, partial goods receipts, over-receipt protection, and atomic stock receipts.
+- Sales customers, sales-order approval/cancellation, partial shipments, over-shipment protection, and atomic quantity-only stock issues.
+- Sales invoicing from shipments with receivable/revenue journal posting in the same transaction, partial customer receipts against invoices with overpayment protection, invoice cancellation by reversing journal, and AR aging by customer.
+- Write-path hardening: posting functions convert line input to typed rows once and build each audit snapshot once; audit events and checkpoints reject update, delete and truncate; application sessions time out on lock waits and return a retryable error.
 
 ## Deliberately not claimed as complete
 
@@ -30,9 +35,9 @@ This is a vertical control slice, not a production ERP. The following controls a
 
 - A real identity provider registration and external archive credentials, retention policy and live verification are deployment-specific. See [Identity and audit operations](docs/identity-audit.md).
 - Full audit coverage for every administrative, security, migration, and read/export action.
-- Inventory, Procurement, Sales, statutory integrations, migration tooling, and production close.
+- COGS/inventory valuation, returns, credit notes, taxes, supplier invoices and payments, statutory integrations, migration tooling, and production close.
 - pg-boss adoption; the current worker uses the outbox functions directly.
-- Infrastructure deployment, PITR restore drills, and load testing.
+- Infrastructure deployment, PITR restore drills, and load testing on production-sized hardware. `pnpm load` measures this machine only.
 - Playwright browser tests and accessibility automation.
 
 ## Repository layout
@@ -40,11 +45,14 @@ This is a vertical control slice, not a production ERP. The following controls a
 ```text
 apps/
   api/                 NestJS composition root, OpenAPI generation, HTTP tests
-  web/                 React/Mantine workspace with ledger, reports, periods, audit tabs
+  web/                 React/Mantine workspace with finance, inventory, procurement, sales, and audit tabs
   worker/              Outbox worker entrypoint
 modules/
   platform/            Authentication, roles, audit queries, checkpoints, correlation, errors
   finance/             Journal posting, reversal, accounts, periods, statements
+  inventory/           Warehouses, items, stock ledger, and balances
+  procurement/         Suppliers, purchase orders, and goods receipts
+  sales/               Customers, sales orders, and shipments
 packages/
   contracts/           Zod API contracts and shared types
   db/                  Pool, tenant transactions, SQL migrations, seed
@@ -165,6 +173,20 @@ The integration suite proves:
 14. Bounded audit-event filtering by action prefix.
 15. Journal register ordering, date filters, decimal-string lines, and tenant isolation.
 16. User lifecycle, session revocation, failed audit rollback, OIDC and independently signed evidence exports.
+17. Inventory posting, balance enforcement, concurrent idempotency, and append-only stock permissions.
+18. Procurement order lifecycle, partial receipts, over-receipt rollback, stock integration, and tenant isolation.
+19. Sales order lifecycle, partial shipments, concurrent idempotency, insufficient-stock rollback, stock integration, and tenant isolation.
+20. Gapless journal numbering and a valid audit chain after 40 concurrent journal posts, and a retryable error when a write waits on a busy audit stream.
+21. Sales invoicing with ledger posting and double-invoice protection, partial customer receipts and overpayment rejection, invoice cancellation reversal with zero net balances, closed-period rollback without consuming an invoice number, and AR aging.
+21. Rejection of update, delete and truncate on audit events and checkpoints, including for the database owner.
+
+## Measure concurrent writes
+
+```powershell
+pnpm load
+```
+
+This starts a disposable embedded PostgreSQL, posts 5,000 journals through 20 sessions for a single tenant and then the same number spread across ten tenants, and checks journal numbering and audit chains afterwards. It prints writes per second and latency percentiles for each case. Set `ERP_LOAD_CONNECTIONS`, `ERP_LOAD_WRITES` and `ERP_LOAD_TENANTS` to change the run. The database and the load generator share one machine, so treat the numbers as a lower bound.
 
 ## Security and accounting boundaries
 

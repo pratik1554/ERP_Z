@@ -27,5 +27,17 @@ describe('migrations', () => {
     expect(restored.rows[0]?.table_name).toBe('finance.journal_entries');
     const checkpointTable = await pool.query("SELECT to_regclass('audit.checkpoints') AS table_name");
     expect(checkpointTable.rows[0]?.table_name).toBe('audit.checkpoints');
+    const inventoryTable = await pool.query("SELECT to_regclass('inventory.stock_entries') AS table_name");
+    expect(inventoryTable.rows[0]?.table_name).toBe('inventory.stock_entries');
+    const procurementTable = await pool.query("SELECT to_regclass('procurement.purchase_orders') AS table_name");
+    expect(procurementTable.rows[0]?.table_name).toBe('procurement.purchase_orders');
+    const salesTable = await pool.query("SELECT to_regclass('sales.sales_orders') AS table_name");
+    expect(salesTable.rows[0]?.table_name).toBe('sales.sales_orders');
+    const invoiceTable = await pool.query("SELECT to_regclass('sales.invoices') AS table_name");
+    expect(invoiceTable.rows[0]?.table_name).toBe('sales.invoices');
+    const auditTrigger = await pool.query(
+      "SELECT tgname FROM pg_trigger WHERE tgrelid = 'audit.audit_events'::regclass AND tgname = 'audit_events_append_only'",
+    );
+    expect(auditTrigger.rows[0]?.tgname).toBe('audit_events_append_only');
   });
 });

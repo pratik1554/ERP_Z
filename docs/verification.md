@@ -12,13 +12,13 @@ pnpm build
 pnpm audit --prod --audit-level=high
 ```
 
-Results verified on 2026-12-16 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 18.7:
+Results verified on 2026-12-20 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 18.7:
 
-- Dependency boundaries: no violations (108 modules, 86 dependencies).
+- Dependency boundaries: no violations (150 modules, 116 dependencies).
 - Unit tests: 5 passing money/request-hash tests.
-- API integration tests: 20 passing on real PostgreSQL 18.7, including a local OpenID Connect issuer with RSA-signed tokens.
+- API integration tests: 39 passing on real PostgreSQL 18.7, including a local OpenID Connect issuer with RSA-signed tokens, 17 Inventory/Procurement/Sales tests, and concurrent write-path tests.
 - Archive adapter: one test using simulated AWS clients and local RSA signatures. No live cloud account was used.
-- Migration integration test: all three migrations roll down and back up, including the identity schema.
+- Migration integration test: all eight migrations roll down and back up, including identity, inventory, procurement, sales, write-path hardening, and sales invoicing schemas.
 - Desktop upgrade: backup taken before migration. Verified readiness and rejection of the demo-token endpoint. Tested user creation, activation and auditor access on an isolated database with the compiled web application.
 - Browser smoke test: sign-in as accountant and admin, journal posting, journal detail inspection, journal register, trial balance, profit and loss, balance sheet, period create/close/reopen, checkpoint creation and inspection, filtered audit events, and integrity verification. No console errors or warnings.
 - OpenAPI 3.1 document and browser client types are generated during the build.
@@ -48,6 +48,28 @@ Results verified on 2026-12-16 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 1
 - OpenID discovery, PKCE, nonce, callback binding and replay protection, invalid signature rejection, local role enforcement.
 - Signed evidence export, offline verification, detection of altered exports and wrong public keys.
 - Archive retention, idempotent publication, rollback detection, and signature failure handling against simulated AWS clients.
+- Immutable stock receipts, issues and transfers with exact balances and insufficient-stock rejection.
+- Purchase-order approval/cancellation, partial goods receipts, over-receipt rejection and atomic stock integration.
+- Sales-order approval/cancellation, partial shipments, over-shipment rejection and atomic quantity-only stock integration.
+- Business-module idempotent replay, concurrent duplicate submission, request-hash conflicts, RLS isolation, role checks, append-only permissions, and worker outbox publication.
+- Posting functions convert the JSON line array into typed rows once and build each audit snapshot once per transaction.
+- Audit events and checkpoints reject update, delete and truncate, including for the database owner.
+- Concurrent posting keeps journal numbering gapless and the audit chain valid.
+- A write waiting on a busy audit stream fails fast with a retryable error.
+- Application and worker sessions use lock, statement and idle-in-transaction timeouts.
+- Sales invoicing from shipments with receivable/revenue journal posting in the same transaction, double-invoice protection, and cross-tenant denial.
+- Partial customer receipts with overpayment and invalid-account rejection, invoice cancellation blocked after receipts, and AR aging buckets.
+- Invoice cancellation by reversing journal with zero net account balances; closed-period invoicing rolls back without consuming an invoice number.
+
+## Load measurement
+
+Measured on 2026-12-20 with 5,000 journal posts per scenario on an embedded PostgreSQL 18.7 on the development machine (database and load generator sharing one host):
+
+- One tenant, 20 sessions: 494 writes/s; p50 34.4 ms, p95 46.9 ms, p99 123 ms; no errors.
+- Ten tenants, 20 sessions: 1,593 writes/s; p50 10.7 ms, p95 23.2 ms, p99 55.7 ms; no errors.
+- Gapless journal numbering and valid audit chains after both runs.
+
+These are lower bounds: a single tenant serializes on the per-tenant audit stream and numbering rows, and the database and generator share hardware.
 
 ## Remaining evidence required before production
 
@@ -56,4 +78,5 @@ Results verified on 2026-12-16 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 1
 - Browser E2E and accessibility automation.
 - Load, restore, and tenant-level recovery drills.
 - Full administrative/security audit coverage.
-- Inventory, Procurement, Sales, statutory, and migration slices.
+- COGS/inventory valuation, returns, credit notes, taxes, supplier invoices and payments, statutory, and migration slices.
+- Browser E2E coverage for the new Inventory, Procurement, and Sales workspaces.

@@ -15,6 +15,7 @@
     "local:start": "node packages/testing/dist/local.js start",
     "local:status": "node packages/testing/dist/local.js status",
     "local:stop": "node packages/testing/dist/local.js stop",
+    "load": "node packages/testing/dist/load.js",
     "audit:verify": "node modules/platform/dist/evidence.js",
     "test": "turbo run test",
     "typecheck": "pnpm build && turbo run typecheck",
