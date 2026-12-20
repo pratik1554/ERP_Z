@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { APP_POOL, withTenantTransaction } from '@erp/db';
+import { APP_POOL, idempotent, withTenantTransaction } from '@erp/db';
 import {
   accountSchema,
   balanceSheetSchema,
@@ -10,11 +10,13 @@ import {
   trialBalanceSchema,
   type AuthContext,
   type BalanceSheetQuery,
+  type CreateAccountRequest,
   type CreateFiscalPeriodRequest,
   type JournalListQuery,
   type PostJournalRequest,
   type ProfitAndLossQuery,
   type ReverseJournalRequest,
+  type UpdateAccountRequest,
 } from '@erp/contracts';
 import {
   compareMoney,
@@ -159,7 +161,7 @@ export class FinanceService {
   async listAccounts(auth: AuthContext) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
-        `SELECT id, code, name, type, is_active
+        `SELECT id, code, name, type, is_active, description, version
          FROM finance.accounts ORDER BY code`,
       );
       return result.rows.map((row) => accountSchema.parse({
@@ -168,6 +170,8 @@ export class FinanceService {
         name: row.name,
         type: row.type,
         isActive: row.is_active,
+        description: row.description,
+        version: Number(row.version),
       }));
     });
   }
@@ -235,23 +239,45 @@ export class FinanceService {
     });
   }
 
-  async createPeriod(auth: AuthContext, input: CreateFiscalPeriodRequest, correlationId: string) {
+  async createPeriod(
+    auth: AuthContext,
+    input: CreateFiscalPeriodRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT finance.create_period($1, $2, $3, $4, $5, $6, $7, $8, $9) AS period`,
-        [
-          createId(),
-          auth.tenantId,
-          auth.userId,
-          input.fiscalYear,
-          input.startDate,
-          input.endDate,
-          correlationId,
-          createId(),
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: '/api/v1/periods',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT finance.create_period($1, $2, $3, $4, $5, $6, $7, $8, $9) AS period`,
+            [
+              createId(),
+              auth.tenantId,
+              auth.userId,
+              input.fiscalYear,
+              input.startDate,
+              input.endDate,
+              correlationId,
+              createId(),
+              createId(),
+            ],
+          );
+          return fiscalPeriodSchema.parse(result.rows[0]?.period);
+        },
+        (raw) => fiscalPeriodSchema.parse(raw),
       );
-      return fiscalPeriodSchema.parse(result.rows[0]?.period);
     }).catch(mapDatabaseError);
   }
 
@@ -261,22 +287,95 @@ export class FinanceService {
     targetStatus: 'open' | 'hard_closed',
     reason: string,
     correlationId: string,
+    idempotencyKey?: string,
   ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT finance.set_period_status($1, $2, $3, $4, $5, $6, $7, $8) AS period`,
-        [
-          periodId,
-          auth.tenantId,
-          auth.userId,
-          targetStatus,
-          reason,
-          correlationId,
-          createId(),
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: `/api/v1/periods/${periodId}/${targetStatus === 'open' ? 'reopen' : 'close'}`,
+            tenantId: auth.tenantId,
+            body: { periodId, targetStatus, reason },
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT finance.set_period_status($1, $2, $3, $4, $5, $6, $7, $8) AS period`,
+            [
+              periodId,
+              auth.tenantId,
+              auth.userId,
+              targetStatus,
+              reason,
+              correlationId,
+              createId(),
+              createId(),
+            ],
+          );
+          return fiscalPeriodSchema.parse(result.rows[0]?.period);
+        },
+        (raw) => fiscalPeriodSchema.parse(raw),
       );
-      return fiscalPeriodSchema.parse(result.rows[0]?.period);
+    }).catch(mapDatabaseError);
+  }
+
+  async createAccount(
+    auth: AuthContext,
+    input: CreateAccountRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({ method: 'POST', path: '/api/v1/accounts', tenantId: auth.tenantId, body: input }),
+        },
+        async () => {
+          const result = await client.query(
+            'SELECT finance.create_account($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS account',
+            [createId(), auth.tenantId, auth.userId, input.code, input.name, input.type, input.description, createId(), correlationId, createId()],
+          );
+          return accountSchema.parse(result.rows[0]?.account);
+        },
+        (raw) => accountSchema.parse(raw),
+      );
+    }).catch(mapDatabaseError);
+  }
+
+  async updateAccount(
+    auth: AuthContext,
+    accountId: string,
+    input: UpdateAccountRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({ method: 'PATCH', path: `/api/v1/accounts/${accountId}`, tenantId: auth.tenantId, body: input }),
+        },
+        async () => {
+          const result = await client.query(
+            'SELECT finance.update_account($1,$2,$3,$4,$5::jsonb,$6,$7,$8) AS account',
+            [auth.tenantId, auth.userId, accountId, input.expectedVersion, JSON.stringify(input), createId(), correlationId, createId()],
+          );
+          return accountSchema.parse(result.rows[0]?.account);
+        },
+        (raw) => accountSchema.parse(raw),
+      );
     }).catch(mapDatabaseError);
   }
 
@@ -290,6 +389,8 @@ export class FinanceService {
              ON e.tenant_id = l.tenant_id
             AND e.id = l.entry_id
             AND e.business_date BETWEEN $1 AND $2
+            AND NOT EXISTS (SELECT 1 FROM finance.year_closings c WHERE c.tenant_id=e.tenant_id
+              AND (c.journal_id=e.id OR c.reversal_id=e.id))
            GROUP BY l.account_id
          )
          SELECT a.id, a.code, a.name, a.type,
@@ -311,6 +412,8 @@ export class FinanceService {
              ON e.tenant_id = l.tenant_id
             AND e.id = l.entry_id
             AND e.business_date BETWEEN $1 AND $2
+            AND NOT EXISTS (SELECT 1 FROM finance.year_closings c WHERE c.tenant_id=e.tenant_id
+              AND (c.journal_id=e.id OR c.reversal_id=e.id))
            GROUP BY l.account_id
          ), amounts AS (
            SELECT a.type,

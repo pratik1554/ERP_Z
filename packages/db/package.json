@@ -20,6 +20,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@erp/kernel": "workspace:*",
     "node-pg-migrate": "9.0.1",
     "pg": "8.23.1"
   },

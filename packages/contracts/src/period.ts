@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const periodStatusSchema = z.enum(['open', 'soft_closed', 'hard_closed']);
+export const periodStatusSchema = z.enum(['open', 'hard_closed']);
 
 export const fiscalPeriodSchema = z.object({
   id: z.uuid(),
@@ -9,6 +9,7 @@ export const fiscalPeriodSchema = z.object({
   endDate: z.iso.date(),
   status: periodStatusSchema,
   createdAt: z.iso.datetime(),
+  idempotentReplay: z.boolean().optional(),
 });
 
 export const createFiscalPeriodRequestSchema = z

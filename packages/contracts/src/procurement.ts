@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { taxFields } from './taxes.js';
 import { positiveMoneySchema, unsignedMoneySchema } from './money.js';
+import { expectedVersionField, profileEntityFields, profileUpdateFields } from './master-data.js';
 
 const codePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
 
@@ -11,7 +12,20 @@ export const supplierSchema = z.object({
   email: z.email().nullable(),
   paymentTermsDays: z.number().int().min(0).max(365),
   isActive: z.boolean(),
+  ...profileEntityFields,
+  version: z.number().int(),
   createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  idempotentReplay: z.boolean().optional(),
+});
+
+export const updateSupplierRequestSchema = z.object({
+  ...expectedVersionField,
+  name: z.string().trim().min(1).max(160).optional(),
+  email: z.email().max(254).nullable().optional(),
+  paymentTermsDays: z.number().int().min(0).max(365).optional(),
+  isActive: z.boolean().optional(),
+  ...profileUpdateFields,
 });
 
 export const createSupplierRequestSchema = z.object({
@@ -86,6 +100,7 @@ export const purchaseOrderSchema = z.object({
   cancelledAt: z.iso.datetime().nullable(),
   cancelReason: z.string().nullable(),
   lines: z.array(purchaseOrderLineSchema).min(1),
+  idempotentReplay: z.boolean().optional(),
 });
 
 export const postPurchaseOrderResponseSchema = z.object({
@@ -173,6 +188,7 @@ export const goodsReceiptListQuerySchema = z.object({
 });
 
 export type Supplier = z.infer<typeof supplierSchema>;
+export type UpdateSupplierRequest = z.infer<typeof updateSupplierRequestSchema>;
 export type CreateSupplierRequest = z.infer<typeof createSupplierRequestSchema>;
 export type PurchaseOrderStatus = z.infer<typeof purchaseOrderStatusSchema>;
 export type CreatePurchaseOrderRequest = z.infer<typeof createPurchaseOrderRequestSchema>;
@@ -244,6 +260,7 @@ export const supplierInvoiceSchema = z.object({
   cancelledAt: z.iso.datetime().nullable(),
   cancelReason: z.string().nullable(),
   lines: z.array(supplierInvoiceLineSchema).min(1),
+  idempotentReplay: z.boolean().optional(),
 });
 
 export const postSupplierInvoiceResponseSchema = z.object({

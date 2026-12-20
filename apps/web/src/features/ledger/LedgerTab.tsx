@@ -35,14 +35,18 @@ import {
   type TrialBalance,
 } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
+import { usePostingKey } from '../../utils/idempotency';
+import { today, yearEnd } from '../../utils/dates';
 
 export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRole }) {
   const queryClient = useQueryClient();
   const [proof, setProof] = useState<PostJournalResponse>();
   const [inspectTarget, setInspectTarget] = useState<JournalEntry>();
   const [reverseTarget, setReverseTarget] = useState<JournalEntry>();
-  const [asOfDraft, setAsOfDraft] = useState('2026-12-31');
-  const [asOf, setAsOf] = useState('2026-12-31');
+  const [asOfDraft, setAsOfDraft] = useState(yearEnd);
+  const [asOf, setAsOf] = useState(yearEnd);
+  const postKey = usePostingKey();
+  const reverseKey = usePostingKey();
 
   const invalidateFinance = async () => {
     await Promise.all([
@@ -89,13 +93,14 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
   const postMutation = useMutation({
     mutationFn: async (input: PostJournalRequest) => {
       const { data, error } = await api.POST('/journals', {
-        params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
+        params: { header: { 'Idempotency-Key': postKey.current() } },
         body: input,
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (data) => {
+      postKey.rotate();
       setProof(data);
       await invalidateFinance();
       notifications.show({
@@ -114,7 +119,7 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
       const { data, error } = await api.POST('/journals/{id}/reverse', {
         params: {
           path: { id: input.journal.id },
-          header: { 'Idempotency-Key': crypto.randomUUID() },
+          header: { 'Idempotency-Key': reverseKey.current() },
         },
         body: { businessDate: input.businessDate, reason: input.reason },
       });
@@ -122,6 +127,7 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
       return data;
     },
     onSuccess: async (data) => {
+      reverseKey.rotate();
       setReverseTarget(undefined);
       setProof(data);
       await invalidateFinance();
@@ -168,6 +174,8 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
               pending={postMutation.isPending}
               onSubmit={(input) => postMutation.mutateAsync(input)}
             />
+          ) : accountsQuery.error ? (
+            <Alert color="red">{errorMessage(accountsQuery.error)}</Alert>
           ) : (
             <Text>Loading accounts…</Text>
           )}
@@ -388,7 +396,7 @@ function ReverseJournalModal({
   onSubmit: (input: { journal: JournalEntry; businessDate: string; reason: string }) => void;
   onClose: () => void;
 }) {
-  const [businessDate, setBusinessDate] = useState('2026-12-15');
+  const [businessDate, setBusinessDate] = useState(today);
   const [reason, setReason] = useState(journal ? `Reversal of entry ${journal.entryNumber}` : '');
 
   return (
@@ -447,7 +455,7 @@ function JournalForm({
     label: `${account.code} · ${account.name}`,
   }));
   const defaultValues: PostJournalRequest = {
-    businessDate: '2026-12-15',
+    businessDate: today(),
     description: 'Cash sale',
     currency: 'INR',
     lines: [

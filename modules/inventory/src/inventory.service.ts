@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { APP_POOL, withTenantTransaction } from '@erp/db';
+import { APP_POOL, idempotent, withTenantTransaction } from '@erp/db';
 import {
   itemSchema,
   postStockEntryResponseSchema,
@@ -11,6 +11,8 @@ import {
   type CreateStockEntryRequest,
   type CreateWarehouseRequest,
   type StockEntryListQuery,
+  type UpdateItemRequest,
+  type UpdateWarehouseRequest,
 } from '@erp/contracts';
 import {
   DomainError,
@@ -27,7 +29,8 @@ export class InventoryService {
   async listWarehouses(auth: AuthContext) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
-        `SELECT id, code, name, is_active, created_at
+        `SELECT id, code, name, is_active, address_line1, city, state, postal_code, country,
+                phone, version, created_at, updated_at
          FROM inventory.warehouses
          ORDER BY code`,
       );
@@ -36,34 +39,65 @@ export class InventoryService {
         code: row.code,
         name: row.name,
         isActive: row.is_active,
+        addressLine1: row.address_line1,
+        city: row.city,
+        state: row.state,
+        postalCode: row.postal_code,
+        country: row.country,
+        phone: row.phone,
+        version: Number(row.version),
         createdAt: toIsoTimestamp(row.created_at),
+        updatedAt: toIsoTimestamp(row.updated_at),
       }));
     });
   }
 
-  async createWarehouse(auth: AuthContext, input: CreateWarehouseRequest, correlationId: string) {
+  async createWarehouse(
+    auth: AuthContext,
+    input: CreateWarehouseRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT inventory.create_warehouse($1, $2, $3, $4, $5, $6, $7, $8) AS warehouse`,
-        [
-          createId(),
-          auth.tenantId,
-          auth.userId,
-          input.code.toUpperCase(),
-          input.name,
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: '/api/v1/inventory/warehouses',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT inventory.create_warehouse($1, $2, $3, $4, $5, $6, $7, $8) AS warehouse`,
+            [
+              createId(),
+              auth.tenantId,
+              auth.userId,
+              input.code.toUpperCase(),
+              input.name,
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return warehouseSchema.parse(result.rows[0]?.warehouse);
+        },
+        (raw) => warehouseSchema.parse(raw),
       );
-      return warehouseSchema.parse(result.rows[0]?.warehouse);
     }).catch(mapDatabaseError);
   }
 
   async listItems(auth: AuthContext) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
-        `SELECT id, sku, name, unit, is_active, created_at
+        `SELECT id, sku, name, unit, is_active, description, category, hsn_sac, barcode,
+                reorder_level, default_tax_code_id, version, created_at, updated_at
          FROM inventory.items
          ORDER BY sku`,
       );
@@ -73,28 +107,114 @@ export class InventoryService {
         name: row.name,
         unit: row.unit,
         isActive: row.is_active,
+        description: row.description,
+        category: row.category,
+        hsnSac: row.hsn_sac,
+        barcode: row.barcode,
+        reorderLevel: row.reorder_level,
+        defaultTaxCodeId: row.default_tax_code_id,
+        version: Number(row.version),
         createdAt: toIsoTimestamp(row.created_at),
+        updatedAt: toIsoTimestamp(row.updated_at),
       }));
     });
   }
 
-  async createItem(auth: AuthContext, input: CreateItemRequest, correlationId: string) {
+  async createItem(
+    auth: AuthContext,
+    input: CreateItemRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT inventory.create_item($1, $2, $3, $4, $5, $6, $7, $8, $9) AS item`,
-        [
-          createId(),
-          auth.tenantId,
-          auth.userId,
-          input.sku.toUpperCase(),
-          input.name,
-          input.unit,
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: '/api/v1/inventory/items',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT inventory.create_item($1, $2, $3, $4, $5, $6, $7, $8, $9) AS item`,
+            [
+              createId(),
+              auth.tenantId,
+              auth.userId,
+              input.sku.toUpperCase(),
+              input.name,
+              input.unit,
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return itemSchema.parse(result.rows[0]?.item);
+        },
+        (raw) => itemSchema.parse(raw),
       );
-      return itemSchema.parse(result.rows[0]?.item);
+    }).catch(mapDatabaseError);
+  }
+
+  async updateItem(
+    auth: AuthContext,
+    itemId: string,
+    input: UpdateItemRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({ method: 'PATCH', path: `/api/v1/inventory/items/${itemId}`, tenantId: auth.tenantId, body: input }),
+        },
+        async () => {
+          const result = await client.query(
+            'SELECT inventory.update_item($1,$2,$3,$4,$5::jsonb,$6,$7,$8) AS item',
+            [auth.tenantId, auth.userId, itemId, input.expectedVersion, JSON.stringify(input), createId(), correlationId, createId()],
+          );
+          return itemSchema.parse(result.rows[0]?.item);
+        },
+        (raw) => itemSchema.parse(raw),
+      );
+    }).catch(mapDatabaseError);
+  }
+
+  async updateWarehouse(
+    auth: AuthContext,
+    warehouseId: string,
+    input: UpdateWarehouseRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({ method: 'PATCH', path: `/api/v1/inventory/warehouses/${warehouseId}`, tenantId: auth.tenantId, body: input }),
+        },
+        async () => {
+          const result = await client.query(
+            'SELECT inventory.update_warehouse($1,$2,$3,$4,$5::jsonb,$6,$7,$8) AS warehouse',
+            [auth.tenantId, auth.userId, warehouseId, input.expectedVersion, JSON.stringify(input), createId(), correlationId, createId()],
+          );
+          return warehouseSchema.parse(result.rows[0]?.warehouse);
+        },
+        (raw) => warehouseSchema.parse(raw),
+      );
     }).catch(mapDatabaseError);
   }
 

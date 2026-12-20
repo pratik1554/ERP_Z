@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { taxFields } from './taxes.js';
 import { positiveMoneySchema, unsignedMoneySchema } from './money.js';
+import { expectedVersionField, profileEntityFields, profileUpdateFields } from './master-data.js';
 
 const codePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
 
@@ -11,7 +12,22 @@ export const customerSchema = z.object({
   email: z.email().nullable(),
   paymentTermsDays: z.number().int().min(0).max(365),
   isActive: z.boolean(),
+  ...profileEntityFields,
+  creditLimit: unsignedMoneySchema.nullable(),
+  version: z.number().int(),
   createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  idempotentReplay: z.boolean().optional(),
+});
+
+export const updateCustomerRequestSchema = z.object({
+  ...expectedVersionField,
+  name: z.string().trim().min(1).max(160).optional(),
+  email: z.email().max(254).nullable().optional(),
+  paymentTermsDays: z.number().int().min(0).max(365).optional(),
+  creditLimit: unsignedMoneySchema.nullable().optional(),
+  isActive: z.boolean().optional(),
+  ...profileUpdateFields,
 });
 
 export const createCustomerRequestSchema = z.object({
@@ -86,6 +102,7 @@ export const salesOrderSchema = z.object({
   cancelledAt: z.iso.datetime().nullable(),
   cancelReason: z.string().nullable(),
   lines: z.array(salesOrderLineSchema).min(1),
+  idempotentReplay: z.boolean().optional(),
 });
 
 export const postSalesOrderResponseSchema = z.object({
@@ -227,6 +244,7 @@ export const invoiceSchema = z.object({
   cancelledAt: z.iso.datetime().nullable(),
   cancelReason: z.string().nullable(),
   lines: z.array(invoiceLineSchema).min(1),
+  idempotentReplay: z.boolean().optional(),
 });
 
 export const postInvoiceResponseSchema = z.object({
@@ -297,6 +315,7 @@ export const customerArAgingSchema = z.object({
 });
 
 export type Customer = z.infer<typeof customerSchema>;
+export type UpdateCustomerRequest = z.infer<typeof updateCustomerRequestSchema>;
 export type CreateCustomerRequest = z.infer<typeof createCustomerRequestSchema>;
 export type SalesOrderStatus = z.infer<typeof salesOrderStatusSchema>;
 export type CreateSalesOrderRequest = z.infer<typeof createSalesOrderRequestSchema>;

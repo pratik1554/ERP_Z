@@ -43,7 +43,7 @@ const accounts = [
   ['1000', 'Cash', 'asset'],
   ['1100', 'Accounts Receivable', 'asset'],
   ['2000', 'Accounts Payable', 'liability'],
-  ['3000', 'Retained Earnings', 'equity'],
+  ['3000', 'Owner capital', 'equity'],
   ['4000', 'Revenue', 'revenue'],
   ['5000', 'Cost of Goods Sold', 'expense'],
   ['1200', 'Inventory', 'asset'],
@@ -57,6 +57,7 @@ const accounts = [
   ['1010', 'Operating bank', 'asset'],
   ['4100', 'Bank interest income', 'revenue'],
   ['5300', 'Bank charges', 'expense'],
+  ['3100', 'Retained earnings', 'equity'],
 ] as const;
 
 const accountIdsByTenant: Record<string, readonly string[]> = {
@@ -78,6 +79,7 @@ const accountIdsByTenant: Record<string, readonly string[]> = {
     '01900000-0000-7000-8000-000000000115',
     '01900000-0000-7000-8000-000000000116',
     '01900000-0000-7000-8000-000000000117',
+    '01900000-0000-7000-8000-000000000118',
   ],
   [seedIds.tenantB]: [
     seedIds.cashB,
@@ -97,6 +99,7 @@ const accountIdsByTenant: Record<string, readonly string[]> = {
     '01900000-0000-7000-8000-000000000215',
     '01900000-0000-7000-8000-000000000216',
     '01900000-0000-7000-8000-000000000217',
+    '01900000-0000-7000-8000-000000000218',
   ],
 };
 

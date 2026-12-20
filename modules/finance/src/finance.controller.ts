@@ -4,6 +4,7 @@ import {
   Get,
   Headers,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -16,7 +17,9 @@ import {
   accountSchema,
   balanceSheetQuerySchema,
   balanceSheetSchema,
+  createAccountRequestSchema,
   createFiscalPeriodRequestSchema,
+  entityParamsSchema,
   fiscalPeriodParamsSchema,
   fiscalPeriodSchema,
   journalEntrySchema,
@@ -30,8 +33,10 @@ import {
   reverseJournalRequestSchema,
   trialBalanceQuerySchema,
   trialBalanceSchema,
+  updateAccountRequestSchema,
   type AuthContext,
   type BalanceSheetQuery,
+  type CreateAccountRequest,
   type CreateFiscalPeriodRequest,
   type JournalListQuery,
   type PeriodActionRequest,
@@ -39,6 +44,7 @@ import {
   type ProfitAndLossQuery,
   type ReverseJournalRequest,
   type TrialBalanceQuery,
+  type UpdateAccountRequest,
 } from '@erp/contracts';
 import { createZodDto, ZodResponse } from 'nestjs-zod';
 import type { FastifyRequest } from 'fastify';
@@ -52,6 +58,9 @@ class TrialBalanceQueryDto extends createZodDto(trialBalanceQuerySchema) {}
 class PostJournalResponseDto extends createZodDto(postJournalResponseSchema) {}
 class JournalEntryDto extends createZodDto(journalEntrySchema) {}
 class AccountDto extends createZodDto(accountSchema) {}
+class CreateAccountRequestDto extends createZodDto(createAccountRequestSchema) {}
+class UpdateAccountRequestDto extends createZodDto(updateAccountRequestSchema) {}
+class EntityParamsDto extends createZodDto(entityParamsSchema) {}
 class TrialBalanceDto extends createZodDto(trialBalanceSchema) {}
 class CreateFiscalPeriodRequestDto extends createZodDto(createFiscalPeriodRequestSchema) {}
 class PeriodActionRequestDto extends createZodDto(periodActionRequestSchema) {}
@@ -73,6 +82,44 @@ export class FinanceController {
   @ZodResponse({ status: 200, type: [AccountDto] })
   accounts(@CurrentAuth() auth: AuthContext) {
     return this.finance.listAccounts(auth);
+  }
+
+  @Post('accounts')
+  @Roles('tenant_admin')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ZodResponse({ status: 201, type: AccountDto })
+  createAccount(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: CreateAccountRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.createAccount(
+      auth,
+      body as CreateAccountRequest,
+      request.correlationId ?? newId(),
+      idempotencyKey,
+    );
+  }
+
+  @Patch('accounts/:id')
+  @Roles('tenant_admin')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ZodResponse({ status: 200, type: AccountDto })
+  updateAccount(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: EntityParamsDto,
+    @Body() body: UpdateAccountRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.updateAccount(
+      auth,
+      params.id,
+      body as UpdateAccountRequest,
+      request.correlationId ?? newId(),
+      idempotencyKey,
+    );
   }
 
   @Post('journals')
@@ -158,26 +205,31 @@ export class FinanceController {
 
   @Post('periods')
   @Roles('tenant_admin')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 201, type: FiscalPeriodDto })
   createPeriod(
     @CurrentAuth() auth: AuthContext,
     @Body() body: CreateFiscalPeriodRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.finance.createPeriod(
       auth,
       body as CreateFiscalPeriodRequest,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
   @Post('periods/:id/close')
   @Roles('tenant_admin')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: FiscalPeriodDto })
   closePeriod(
     @CurrentAuth() auth: AuthContext,
     @Param() params: FiscalPeriodParamsDto,
     @Body() body: PeriodActionRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.finance.setPeriodStatus(
@@ -186,16 +238,19 @@ export class FinanceController {
       'hard_closed',
       (body as PeriodActionRequest).reason,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
   @Post('periods/:id/reopen')
   @Roles('tenant_admin')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: FiscalPeriodDto })
   reopenPeriod(
     @CurrentAuth() auth: AuthContext,
     @Param() params: FiscalPeriodParamsDto,
     @Body() body: PeriodActionRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.finance.setPeriodStatus(
@@ -204,6 +259,7 @@ export class FinanceController {
       'open',
       (body as PeriodActionRequest).reason,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 

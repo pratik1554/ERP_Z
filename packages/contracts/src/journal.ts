@@ -84,6 +84,22 @@ export const accountSchema = z.object({
   name: z.string(),
   type: accountTypeSchema,
   isActive: z.boolean(),
+  description: z.string().nullable().optional(),
+  version: z.number().int().optional(),
+});
+
+export const createAccountRequestSchema = z.object({
+  code: z.string().trim().regex(/^[0-9A-Za-z][0-9A-Za-z_-]{0,19}$/, 'Use 1-20 letters, digits, hyphens or underscores'),
+  name: z.string().trim().min(1).max(160),
+  type: accountTypeSchema,
+  description: z.string().trim().max(500).nullable(),
+});
+
+export const updateAccountRequestSchema = z.object({
+  expectedVersion: z.number().int().min(1),
+  name: z.string().trim().min(1).max(160).optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  isActive: z.boolean().optional(),
 });
 
 export const trialBalanceRowSchema = z.object({
@@ -113,5 +129,7 @@ export type JournalEntry = z.infer<typeof journalEntrySchema>;
 export type JournalListQuery = z.infer<typeof journalListQuerySchema>;
 export type PostJournalResponse = z.infer<typeof postJournalResponseSchema>;
 export type Account = z.infer<typeof accountSchema>;
+export type CreateAccountRequest = z.infer<typeof createAccountRequestSchema>;
+export type UpdateAccountRequest = z.infer<typeof updateAccountRequestSchema>;
 export type TrialBalance = z.infer<typeof trialBalanceSchema>;
 export type TrialBalanceQuery = z.infer<typeof trialBalanceQuerySchema>;

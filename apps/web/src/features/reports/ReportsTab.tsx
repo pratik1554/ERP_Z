@@ -16,14 +16,15 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import type { TenantRole } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
+import { yearEnd, yearStart } from '../../utils/dates';
 import { StatementTable } from '../../components/StatementTable';
 
 export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole }) {
-  const [fromDraft, setFromDraft] = useState('2026-01-01');
-  const [toDraft, setToDraft] = useState('2026-12-31');
-  const [range, setRange] = useState({ from: '2026-01-01', to: '2026-12-31' });
-  const [asOfDraft, setAsOfDraft] = useState('2026-12-31');
-  const [asOf, setAsOf] = useState('2026-12-31');
+  const [fromDraft, setFromDraft] = useState(yearStart);
+  const [toDraft, setToDraft] = useState(yearEnd);
+  const [range, setRange] = useState({ from: yearStart(), to: yearEnd() });
+  const [asOfDraft, setAsOfDraft] = useState(yearEnd);
+  const [asOf, setAsOf] = useState(yearEnd);
 
   const profitAndLossQuery = useQuery({
     queryKey: ['profit-and-loss', tenantId, range.from, range.to],

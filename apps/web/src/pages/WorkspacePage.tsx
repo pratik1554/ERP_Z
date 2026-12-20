@@ -2,12 +2,13 @@ import { TreasuryTab } from '../features/treasury/TreasuryTab';
 import { Brand } from '../components/Brand';
 import { useCallback, useEffect, useState } from 'react';
 import { Burger, Button, Drawer, Title } from '@mantine/core';
-import { IconBuildingBank, IconBuilding, IconReceiptTax, IconReceiptRefund, IconBook2, IconCalendarStats, IconChartHistogram, IconLogout, IconPackages, IconReceipt2, IconShieldLock, IconShoppingCart, IconUsers } from '@tabler/icons-react';
+import { IconCalendarCheck, IconBuildingBank, IconBuilding, IconReceiptTax, IconReceiptRefund, IconBook2, IconCalendarStats, IconChartHistogram, IconLogout, IconPackages, IconReceipt2, IconShieldLock, IconShoppingCart, IconUsers } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Session } from '@erp/contracts';
 import { api, setAccessToken } from '../api/client';
 import { LedgerTab } from '../features/ledger/LedgerTab';
 import { ReportsTab } from '../features/reports/ReportsTab';
+import { YearEndTab } from '../features/periods/YearEndTab';
 import { PeriodsTab } from '../features/periods/PeriodsTab';
 import { InventoryTab } from '../features/inventory/InventoryTab';
 import { ProcurementTab } from '../features/procurement/ProcurementTab';
@@ -16,6 +17,7 @@ import { ReturnsTab } from '../features/returns/ReturnsTab';
 import { SalesTab } from '../features/sales/SalesTab';
 import { AuditTab } from '../features/audit/AuditTab';
 import { UsersTab } from '../features/identity/UsersTab';
+import { SettingsTab } from '../features/settings/SettingsTab';
 import { Login, ChangePassword } from '../features/identity/Login';
 
 export function WorkspacePage() {
@@ -52,12 +54,14 @@ export function WorkspacePage() {
     { id: 'treasury', name: 'Banking & Treasury', group: 'Finance', icon: IconBuildingBank },
     { id: 'reports', name: 'Reports', group: 'Finance', icon: IconChartHistogram },
     { id: 'periods', name: 'Periods', group: 'Finance', icon: IconCalendarStats },
+    { id: 'year-end', name: 'Year-end closing', group: 'Finance', icon: IconCalendarCheck },
     { id: 'taxes', name: 'Taxes', group: 'Finance', icon: IconReceiptTax },
     { id: 'inventory', name: 'Inventory', group: 'Operations', icon: IconPackages },
     { id: 'procurement', name: 'Procurement', group: 'Operations', icon: IconShoppingCart },
     { id: 'sales', name: 'Sales', group: 'Operations', icon: IconReceipt2 },
     { id: 'returns', name: 'Returns & notes', group: 'Operations', icon: IconReceiptRefund },
     { id: 'audit', name: 'Audit', group: 'Administration', icon: IconShieldLock, hidden: !canAudit },
+    { id: 'settings', name: 'Settings & master data', group: 'Administration', icon: IconBuilding },
     { id: 'users', name: 'Users & permissions', group: 'Administration', icon: IconUsers, hidden: role !== 'tenant_admin' },
   ].filter(item => !item.hidden);
   const current = modules.find(item => item.id === active) ?? modules[0]!;
@@ -105,11 +109,13 @@ export function WorkspacePage() {
         <section hidden={active !== 'ledger'}><LedgerTab tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'reports'}><ReportsTab tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'periods'}><PeriodsTab tenantId={tenantId} role={role} /></section>
+        {active === 'year-end' && <YearEndTab key={tenantId} tenantId={tenantId} role={role} />}
         <section hidden={active !== 'inventory'}><InventoryTab tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'procurement'}><ProcurementTab tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'sales'}><SalesTab tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'taxes'}><TaxesTab key={tenantId} tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'returns'}><ReturnsTab key={tenantId} tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'settings'}><SettingsTab key={tenantId} tenantId={tenantId} role={role} /></section>
         {canAudit && <section hidden={active !== 'audit'}><AuditTab tenantId={tenantId} role={role} /></section>}
         {role === 'tenant_admin' && <section hidden={active !== 'users'}><UsersTab session={session} /></section>}
         </div>

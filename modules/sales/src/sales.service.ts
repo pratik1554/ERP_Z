@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { APP_POOL, withTenantTransaction } from '@erp/db';
+import { APP_POOL, idempotent, withTenantTransaction } from '@erp/db';
 import {
   customerArAgingSchema,
   customerReceiptSchema,
@@ -24,6 +24,7 @@ import {
   type InvoiceListQuery,
   type SalesOrderListQuery,
   type ShipmentListQuery,
+  type UpdateCustomerRequest,
 } from '@erp/contracts';
 import {
   DomainError,
@@ -40,7 +41,9 @@ export class SalesService {
   async listCustomers(auth: AuthContext) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
-        `SELECT id, code, name, email, payment_terms_days, is_active, created_at
+        `SELECT id, code, name, email, payment_terms_days, is_active, tax_id, phone,
+                address_line1, address_line2, city, state, postal_code, country,
+                credit_limit, version, created_at, updated_at
          FROM sales.customers
          ORDER BY code`,
       );
@@ -51,29 +54,90 @@ export class SalesService {
         email: row.email,
         paymentTermsDays: Number(row.payment_terms_days),
         isActive: row.is_active,
+        taxId: row.tax_id,
+        phone: row.phone,
+        addressLine1: row.address_line1,
+        addressLine2: row.address_line2,
+        city: row.city,
+        state: row.state,
+        postalCode: row.postal_code,
+        country: row.country,
+        creditLimit: row.credit_limit,
+        version: Number(row.version),
         createdAt: toIsoTimestamp(row.created_at),
+        updatedAt: toIsoTimestamp(row.updated_at),
       }));
     });
   }
 
-  async createCustomer(auth: AuthContext, input: CreateCustomerRequest, correlationId: string) {
+  async createCustomer(
+    auth: AuthContext,
+    input: CreateCustomerRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT sales.create_customer($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS customer`,
-        [
-          createId(),
-          auth.tenantId,
-          auth.userId,
-          input.code.toUpperCase(),
-          input.name,
-          input.email ?? null,
-          input.paymentTermsDays,
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: '/api/v1/sales/customers',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT sales.create_customer($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS customer`,
+            [
+              createId(),
+              auth.tenantId,
+              auth.userId,
+              input.code.toUpperCase(),
+              input.name,
+              input.email ?? null,
+              input.paymentTermsDays,
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return customerSchema.parse(result.rows[0]?.customer);
+        },
+        (raw) => customerSchema.parse(raw),
       );
-      return customerSchema.parse(result.rows[0]?.customer);
+    }).catch(mapDatabaseError);
+  }
+
+  async updateCustomer(
+    auth: AuthContext,
+    customerId: string,
+    input: UpdateCustomerRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({ method: 'PATCH', path: `/api/v1/sales/customers/${customerId}`, tenantId: auth.tenantId, body: input }),
+        },
+        async () => {
+          const result = await client.query(
+            'SELECT sales.update_customer($1,$2,$3,$4,$5::jsonb,$6,$7,$8) AS customer',
+            [auth.tenantId, auth.userId, customerId, input.expectedVersion, JSON.stringify(input), createId(), correlationId, createId()],
+          );
+          return customerSchema.parse(result.rows[0]?.customer);
+        },
+        (raw) => customerSchema.parse(raw),
+      );
     }).catch(mapDatabaseError);
   }
 
@@ -147,21 +211,43 @@ export class SalesService {
     }).catch(mapDatabaseError);
   }
 
-  async approveSalesOrder(auth: AuthContext, orderId: string, correlationId: string) {
+  async approveSalesOrder(
+    auth: AuthContext,
+    orderId: string,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT sales.approve_sales_order($1, $2, $3, $4, $5, $6, $7) AS sales_order`,
-        [
-          orderId,
-          auth.tenantId,
-          auth.userId,
-          createId(),
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: `/api/v1/sales/sales-orders/${orderId}/approve`,
+            tenantId: auth.tenantId,
+            body: { orderId },
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT sales.approve_sales_order($1, $2, $3, $4, $5, $6, $7) AS sales_order`,
+            [
+              orderId,
+              auth.tenantId,
+              auth.userId,
+              createId(),
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return salesOrderSchema.parse(result.rows[0]?.sales_order);
+        },
+        (raw) => salesOrderSchema.parse(raw),
       );
-      return salesOrderSchema.parse(result.rows[0]?.sales_order);
     }).catch(mapDatabaseError);
   }
 
@@ -170,22 +256,40 @@ export class SalesService {
     orderId: string,
     input: CancelSalesOrderRequest,
     correlationId: string,
+    idempotencyKey?: string,
   ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT sales.cancel_sales_order($1, $2, $3, $4, $5, $6, $7, $8) AS sales_order`,
-        [
-          orderId,
-          auth.tenantId,
-          auth.userId,
-          input.reason,
-          createId(),
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: `/api/v1/sales/sales-orders/${orderId}/cancel`,
+            tenantId: auth.tenantId,
+            body: { orderId, ...input },
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT sales.cancel_sales_order($1, $2, $3, $4, $5, $6, $7, $8) AS sales_order`,
+            [
+              orderId,
+              auth.tenantId,
+              auth.userId,
+              input.reason,
+              createId(),
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return salesOrderSchema.parse(result.rows[0]?.sales_order);
+        },
+        (raw) => salesOrderSchema.parse(raw),
       );
-      return salesOrderSchema.parse(result.rows[0]?.sales_order);
     }).catch(mapDatabaseError);
   }
 
@@ -338,23 +442,41 @@ export class SalesService {
     invoiceId: string,
     input: CancelInvoiceRequest,
     correlationId: string,
+    idempotencyKey?: string,
   ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT sales.cancel_sales_invoice($1, $2, $3, $4, $5, $6, $7, $8, $9) AS invoice`,
-        [
-          invoiceId,
-          auth.tenantId,
-          auth.userId,
-          input.businessDate,
-          input.reason,
-          createId(),
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: `/api/v1/sales/invoices/${invoiceId}/cancel`,
+            tenantId: auth.tenantId,
+            body: { invoiceId, ...input },
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT sales.cancel_sales_invoice($1, $2, $3, $4, $5, $6, $7, $8, $9) AS invoice`,
+            [
+              invoiceId,
+              auth.tenantId,
+              auth.userId,
+              input.businessDate,
+              input.reason,
+              createId(),
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return invoiceSchema.parse(result.rows[0]?.invoice);
+        },
+        (raw) => invoiceSchema.parse(raw),
       );
-      return invoiceSchema.parse(result.rows[0]?.invoice);
     }).catch(mapDatabaseError);
   }
 

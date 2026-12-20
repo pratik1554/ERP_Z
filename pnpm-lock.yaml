@@ -692,6 +692,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@erp/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       node-pg-migrate:
         specifier: 9.0.1
         version: 9.0.1(@types/pg@8.23.1)(pg@8.23.1)

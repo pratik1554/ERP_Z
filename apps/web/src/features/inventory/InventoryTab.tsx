@@ -28,6 +28,8 @@ import {
   type Warehouse,
 } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
+import { usePostingKey } from '../../utils/idempotency';
+import { today } from '../../utils/dates';
 
 interface StockLineDraft {
   itemId: string;
@@ -111,13 +113,21 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
     },
   });
 
+  const warehouseKey = usePostingKey();
+  const itemKey = usePostingKey();
+  const entryKey = usePostingKey();
+
   const createWarehouseMutation = useMutation({
     mutationFn: async (input: CreateWarehouseRequest) => {
-      const { data, error } = await api.POST('/inventory/warehouses', { body: input });
+      const { data, error } = await api.POST('/inventory/warehouses', {
+        params: { header: { 'Idempotency-Key': warehouseKey.current() } },
+        body: input,
+      });
       if (error) throw error;
       return data;
     },
     onSuccess: async (created) => {
+      warehouseKey.rotate();
       await invalidateInventory();
       notifications.show({
         color: 'green',
@@ -132,11 +142,15 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
 
   const createItemMutation = useMutation({
     mutationFn: async (input: CreateItemRequest) => {
-      const { data, error } = await api.POST('/inventory/items', { body: input });
+      const { data, error } = await api.POST('/inventory/items', {
+        params: { header: { 'Idempotency-Key': itemKey.current() } },
+        body: input,
+      });
       if (error) throw error;
       return data;
     },
     onSuccess: async (created) => {
+      itemKey.rotate();
       await invalidateInventory();
       notifications.show({
         color: 'green',
@@ -152,7 +166,7 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
   const postEntryMutation = useMutation({
     mutationFn: async (input: CreateStockEntryRequest) => {
       const { data, error } = await api.POST('/inventory/entries', {
-        params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
+        params: { header: { 'Idempotency-Key': entryKey.current() } },
         body: {
           ...input,
           lines: input.lines.map(({ unitCost, ...line }) => unitCost === undefined ? line : { ...line, unitCost }),
@@ -162,6 +176,7 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
       return data;
     },
     onSuccess: async (data) => {
+      entryKey.rotate();
       await invalidateInventory();
       notifications.show({
         color: 'green',
@@ -437,7 +452,7 @@ function StockEntryForm({
   pending: boolean;
   onSubmit: (input: CreateStockEntryRequest) => Promise<void>;
 }) {
-  const [businessDate, setBusinessDate] = useState('2026-12-15');
+  const [businessDate, setBusinessDate] = useState(today);
   const [entryType, setEntryType] = useState<StockEntryType>('receipt');
   const [description, setDescription] = useState('');
   const [reference, setReference] = useState('');

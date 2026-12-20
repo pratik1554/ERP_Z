@@ -25,6 +25,8 @@ import {
   type TenantRole,
 } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
+import { usePostingKey } from '../../utils/idempotency';
+import { today, yearEnd, yearStart } from '../../utils/dates';
 
 type PeriodAction = 'close' | 'reopen';
 
@@ -32,6 +34,8 @@ export function PeriodsTab({ tenantId, role }: { tenantId: string; role: TenantR
   const queryClient = useQueryClient();
   const [actionTarget, setActionTarget] = useState<{ period: FiscalPeriod; action: PeriodAction }>();
   const [reason, setReason] = useState('');
+  const createKey = usePostingKey();
+  const actionKey = usePostingKey();
 
   const periodsQuery = useQuery({
     queryKey: ['periods', tenantId],
@@ -44,13 +48,18 @@ export function PeriodsTab({ tenantId, role }: { tenantId: string; role: TenantR
 
   const createMutation = useMutation({
     mutationFn: async (input: CreateFiscalPeriodRequest) => {
-      const { data, error } = await api.POST('/periods', { body: input });
+      const { data, error } = await api.POST('/periods', {
+        params: { header: { 'Idempotency-Key': createKey.current() } },
+        body: input,
+      });
       if (error) throw error;
       return data;
     },
     onSuccess: async (created) => {
+      createKey.rotate();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['periods'] }),
+        queryClient.invalidateQueries({ queryKey: ['year-end'] }),
         queryClient.invalidateQueries({ queryKey: ['audit-events'] }),
       ]);
       notifications.show({
@@ -68,21 +77,23 @@ export function PeriodsTab({ tenantId, role }: { tenantId: string; role: TenantR
     mutationFn: async ({ period, action, note }: { period: FiscalPeriod; action: PeriodAction; note: string }) => {
       const { data, error } = action === 'close'
         ? await api.POST('/periods/{id}/close', {
-            params: { path: { id: period.id } },
+            params: { path: { id: period.id }, header: { 'Idempotency-Key': actionKey.current() } },
             body: { reason: note },
           })
         : await api.POST('/periods/{id}/reopen', {
-            params: { path: { id: period.id } },
+            params: { path: { id: period.id }, header: { 'Idempotency-Key': actionKey.current() } },
             body: { reason: note },
           });
       if (error) throw error;
       return data;
     },
     onSuccess: async (updated) => {
+      actionKey.rotate();
       setActionTarget(undefined);
       setReason('');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['periods'] }),
+        queryClient.invalidateQueries({ queryKey: ['year-end'] }),
         queryClient.invalidateQueries({ queryKey: ['audit-events'] }),
       ]);
       notifications.show({
@@ -104,7 +115,7 @@ export function PeriodsTab({ tenantId, role }: { tenantId: string; role: TenantR
       {isAdmin ? (
         <Card withBorder shadow="xs">
           <Title order={3}>Create fiscal period</Title>
-          <Text size="sm" c="dimmed">Periods cannot overlap. Hard-closing enforces chronological order.</Text>
+          <Text size="sm" c="dimmed">Periods cannot overlap. Hard-close earlier periods in order. Leave the final period open for Year-end closing.</Text>
           <Divider my="sm" />
           <CreatePeriodForm
             pending={createMutation.isPending}
@@ -159,6 +170,7 @@ export function PeriodsTab({ tenantId, role }: { tenantId: string; role: TenantR
                           color="orange"
                           onClick={() => {
                             setReason('');
+                            actionKey.rotate();
                             setActionTarget({ period, action: 'close' });
                           }}
                         >
@@ -170,6 +182,7 @@ export function PeriodsTab({ tenantId, role }: { tenantId: string; role: TenantR
                           variant="light"
                           onClick={() => {
                             setReason('');
+                            actionKey.rotate();
                             setActionTarget({ period, action: 'reopen' });
                           }}
                         >
@@ -233,9 +246,9 @@ function CreatePeriodForm({
   const { control, register, handleSubmit, reset, formState } = useForm<CreateFiscalPeriodRequest>({
     resolver: zodResolver(createFiscalPeriodRequestSchema),
     defaultValues: {
-      fiscalYear: 2028,
-      startDate: '2028-01-01',
-      endDate: '2028-12-31',
+      fiscalYear: Number(today().slice(0, 4)),
+      startDate: yearStart(),
+      endDate: yearEnd(),
     } as DefaultValues<CreateFiscalPeriodRequest>,
   });
 
@@ -273,6 +286,6 @@ function CreatePeriodForm({
 }
 
 function PeriodBadge({ status }: { status: FiscalPeriod['status'] }) {
-  const color = status === 'open' ? 'green' : status === 'soft_closed' ? 'yellow' : 'red';
+  const color = status === 'open' ? 'green' : 'red';
   return <Badge color={color} variant="light">{status.replace('_', ' ')}</Badge>;
 }

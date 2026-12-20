@@ -32,6 +32,8 @@ A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, 
 - Sales customers, sales-order approval/cancellation, partial shipments, over-shipment protection, and automatic stock issues with COGS posted at shipment.
 - Sales invoicing from shipments with receivable/revenue journal posting in the same transaction, partial customer receipts against invoices with overpayment protection, invoice cancellation by reversing journal, and AR aging by customer.
 - Write-path hardening: posting functions convert line input to typed rows once and build each audit snapshot once; audit events and checkpoints reject update, delete and truncate; application sessions time out on lock waits and return a retryable error.
+- [Phase A hardening](docs/hardening.md): idempotent approve/cancel, master-data and period endpoints; stable client idempotency keys and real date defaults; retained-earnings year-end close; HTTP security headers and rate limiting.
+- [Master data and maintenance](docs/master-data.md): editable tenant legal profile, chart of accounts, customers, suppliers, items and warehouses with optimistic concurrency, audit events and a Settings workspace.
 
 ## Deliberately not claimed as complete
 

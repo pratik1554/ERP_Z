@@ -40,6 +40,8 @@ import {
 } from '@erp/contracts';
 import { TaxPicker } from '../taxes/TaxPicker';
 import { api, errorMessage } from '../../api/client';
+import { usePostingKey } from '../../utils/idempotency';
+import { today, yearEnd } from '../../utils/dates';
 
 function formatDecimal(value: string): string {
   if (!value.includes('.')) return value;
@@ -69,7 +71,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
   const [cancelTarget, setCancelTarget] = useState<SalesOrder>();
   const [cancelInvoiceTarget, setCancelInvoiceTarget] = useState<Invoice>();
   const [receiptInvoiceId, setReceiptInvoiceId] = useState('');
-  const [agingAsOf, setAgingAsOf] = useState('2026-12-31');
+  const [agingAsOf, setAgingAsOf] = useState(yearEnd);
 
   const invalidateSales = async () => {
     await Promise.all([
@@ -182,13 +184,26 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
     },
   });
 
+  const customerKey = usePostingKey();
+  const orderKey = usePostingKey();
+  const approveKey = usePostingKey();
+  const cancelKey = usePostingKey();
+  const shipKey = usePostingKey();
+  const invoiceKey = usePostingKey();
+  const receiptKey = usePostingKey();
+  const cancelInvoiceKey = usePostingKey();
+
   const createCustomerMutation = useMutation({
     mutationFn: async (input: CreateCustomerRequest) => {
-      const { data, error } = await api.POST('/sales/customers', { body: input });
+      const { data, error } = await api.POST('/sales/customers', {
+        params: { header: { 'Idempotency-Key': customerKey.current() } },
+        body: input,
+      });
       if (error) throw error;
       return data;
     },
     onSuccess: async (created) => {
+      customerKey.rotate();
       await invalidateSales();
       notifications.show({
         color: 'green',
@@ -204,13 +219,14 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
   const createOrderMutation = useMutation({
     mutationFn: async (input: CreateSalesOrderRequest) => {
       const { data, error } = await api.POST('/sales/sales-orders', {
-        params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
+        params: { header: { 'Idempotency-Key': orderKey.current() } },
         body: input,
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (data) => {
+      orderKey.rotate();
       await invalidateSales();
       notifications.show({
         color: 'green',
@@ -226,12 +242,13 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
   const approveMutation = useMutation({
     mutationFn: async (orderId: string) => {
       const { data, error } = await api.POST('/sales/sales-orders/{id}/approve', {
-        params: { path: { id: orderId } },
+        params: { path: { id: orderId }, header: { 'Idempotency-Key': approveKey.current() } },
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (order) => {
+      approveKey.rotate();
       await invalidateSales();
       notifications.show({
         color: 'green',
@@ -247,13 +264,14 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
   const cancelMutation = useMutation({
     mutationFn: async (input: { orderId: string; reason: string }) => {
       const { data, error } = await api.POST('/sales/sales-orders/{id}/cancel', {
-        params: { path: { id: input.orderId } },
+        params: { path: { id: input.orderId }, header: { 'Idempotency-Key': cancelKey.current() } },
         body: { reason: input.reason },
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (order) => {
+      cancelKey.rotate();
       setCancelTarget(undefined);
       await invalidateSales();
       notifications.show({
@@ -272,7 +290,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
       const { data, error } = await api.POST('/sales/sales-orders/{id}/shipments', {
         params: {
           path: { id: input.orderId },
-          header: { 'Idempotency-Key': crypto.randomUUID() },
+          header: { 'Idempotency-Key': shipKey.current() },
         },
         body: input.shipment,
       });
@@ -280,6 +298,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
       return data;
     },
     onSuccess: async (data) => {
+      shipKey.rotate();
       setShipTarget(undefined);
       await invalidateSales();
       notifications.show({
@@ -296,13 +315,14 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
   const createInvoiceMutation = useMutation({
     mutationFn: async (input: CreateInvoiceRequest) => {
       const { data, error } = await api.POST('/sales/invoices', {
-        params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
+        params: { header: { 'Idempotency-Key': invoiceKey.current() } },
         body: { ...input, taxCodeId: input.taxCodeId ?? null },
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (data) => {
+      invoiceKey.rotate();
       await invalidateSales();
       notifications.show({
         color: 'green',
@@ -318,13 +338,14 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
   const createReceiptMutation = useMutation({
     mutationFn: async (input: CreateCustomerReceiptRequest) => {
       const { data, error } = await api.POST('/sales/customer-receipts', {
-        params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
+        params: { header: { 'Idempotency-Key': receiptKey.current() } },
         body: input,
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (data) => {
+      receiptKey.rotate();
       await invalidateSales();
       notifications.show({
         color: 'green',
@@ -341,13 +362,14 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
     mutationFn: async (input: { invoiceId: string; businessDate: string; reason: string }) => {
       const parsed = cancelInvoiceRequestSchema.parse(input);
       const { data, error } = await api.POST('/sales/invoices/{id}/cancel', {
-        params: { path: { id: input.invoiceId } },
+        params: { path: { id: input.invoiceId }, header: { 'Idempotency-Key': cancelInvoiceKey.current() } },
         body: { businessDate: parsed.businessDate, reason: parsed.reason },
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (invoice) => {
+      cancelInvoiceKey.rotate();
       setCancelInvoiceTarget(undefined);
       await invalidateSales();
       notifications.show({
@@ -889,7 +911,7 @@ function CreateSalesOrderForm({
   onSubmit: (input: CreateSalesOrderRequest) => Promise<void>;
 }) {
   const [customerId, setCustomerId] = useState('');
-  const [businessDate, setBusinessDate] = useState('2026-12-15');
+  const [businessDate, setBusinessDate] = useState(today);
   const [expectedDate, setExpectedDate] = useState('');
   const [currency, setCurrency] = useState('INR');
   const [description, setDescription] = useState('');
@@ -1148,7 +1170,7 @@ function ShipOrderModal({
   onSubmit: (input: CreateShipmentRequest) => Promise<void>;
   onClose: () => void;
 }) {
-  const [businessDate, setBusinessDate] = useState('2026-12-16');
+  const [businessDate, setBusinessDate] = useState(today);
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState<Record<string, { quantity: string; warehouseId: string }>>({});
   const [formError, setFormError] = useState<string>();
@@ -1367,7 +1389,7 @@ function CreateInvoiceForm({
 }) {
   const [taxCodeId,setTaxCodeId] = useState<string|null>(null);
   const [shipmentId, setShipmentId] = useState('');
-  const [businessDate, setBusinessDate] = useState('2026-12-17');
+  const [businessDate, setBusinessDate] = useState(today);
   const [dueDate, setDueDate] = useState('');
   const [formError, setFormError] = useState<string>();
 
@@ -1456,7 +1478,7 @@ function CreateCustomerReceiptForm({
 }) {
   const [invoiceId, setInvoiceId] = useState(initialInvoiceId);
   const [accountId, setAccountId] = useState('');
-  const [businessDate, setBusinessDate] = useState('2026-12-18');
+  const [businessDate, setBusinessDate] = useState(today);
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
   const [formError, setFormError] = useState<string>();
@@ -1560,7 +1582,7 @@ function CancelInvoiceModal({
   onSubmit: (input: { businessDate: string; reason: string }) => Promise<void>;
   onClose: () => void;
 }) {
-  const [businessDate, setBusinessDate] = useState('2026-12-18');
+  const [businessDate, setBusinessDate] = useState(today);
   const [reason, setReason] = useState('');
   const [formError, setFormError] = useState<string>();
 

@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -17,6 +18,7 @@ import {
   createGoodsReceiptRequestSchema,
   createPurchaseOrderRequestSchema,
   createSupplierRequestSchema,
+  entityParamsSchema,
   goodsReceiptListQuerySchema,
   apAgingQuerySchema,
   cancelSupplierInvoiceRequestSchema,
@@ -42,6 +44,7 @@ import {
   purchaseOrderParamsSchema,
   purchaseOrderSchema,
   supplierSchema,
+  updateSupplierRequestSchema,
   type AuthContext,
   type CancelPurchaseOrderRequest,
   type CreateGoodsReceiptRequest,
@@ -49,12 +52,15 @@ import {
   type CreateSupplierRequest,
   type GoodsReceiptListQuery,
   type PurchaseOrderListQuery,
+  type UpdateSupplierRequest,
 } from '@erp/contracts';
 import { createZodDto, ZodResponse } from 'nestjs-zod';
 import type { FastifyRequest } from 'fastify';
 import { ProcurementService } from './procurement.service.js';
 
 class CreateSupplierRequestDto extends createZodDto(createSupplierRequestSchema) {}
+class UpdateSupplierRequestDto extends createZodDto(updateSupplierRequestSchema) {}
+class EntityParamsDto extends createZodDto(entityParamsSchema) {}
 class CreatePurchaseOrderRequestDto extends createZodDto(createPurchaseOrderRequestSchema) {}
 class CancelPurchaseOrderRequestDto extends createZodDto(cancelPurchaseOrderRequestSchema) {}
 class CreateGoodsReceiptRequestDto extends createZodDto(createGoodsReceiptRequestSchema) {}
@@ -94,16 +100,39 @@ export class ProcurementController {
 
   @Post('suppliers')
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 201, type: SupplierDto })
   createSupplier(
     @CurrentAuth() auth: AuthContext,
     @Body() body: CreateSupplierRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.procurement.createSupplier(
       auth,
       body as CreateSupplierRequest,
       request.correlationId ?? newId(),
+      idempotencyKey,
+    );
+  }
+
+  @Patch('suppliers/:id')
+  @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ZodResponse({ status: 200, type: SupplierDto })
+  updateSupplier(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: EntityParamsDto,
+    @Body() body: UpdateSupplierRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.procurement.updateSupplier(
+      auth,
+      params.id,
+      body as UpdateSupplierRequest,
+      request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
@@ -153,27 +182,32 @@ export class ProcurementController {
   @Post('purchase-orders/:id/approve')
   @HttpCode(200)
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: PurchaseOrderDto })
   approvePurchaseOrder(
     @CurrentAuth() auth: AuthContext,
     @Param() params: PurchaseOrderParamsDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.procurement.approvePurchaseOrder(
       auth,
       params.id,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
   @Post('purchase-orders/:id/cancel')
   @HttpCode(200)
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: PurchaseOrderDto })
   cancelPurchaseOrder(
     @CurrentAuth() auth: AuthContext,
     @Param() params: PurchaseOrderParamsDto,
     @Body() body: CancelPurchaseOrderRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.procurement.cancelPurchaseOrder(
@@ -181,6 +215,7 @@ export class ProcurementController {
       params.id,
       body as CancelPurchaseOrderRequest,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
@@ -259,11 +294,13 @@ export class ProcurementController {
   @Post('invoices/:id/cancel')
   @HttpCode(200)
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: SupplierInvoiceDto })
   cancelInvoice(
     @CurrentAuth() auth: AuthContext,
     @Param() params: PurchaseOrderParamsDto,
     @Body() body: CancelSupplierInvoiceRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.procurement.cancelInvoice(
@@ -271,6 +308,7 @@ export class ProcurementController {
       params.id,
       body as CancelSupplierInvoiceRequest,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { positiveMoneySchema, signedMoneySchema, unsignedMoneySchema } from './money.js';
+import { expectedVersionField, profileEntityFields, profileUpdateFields } from './master-data.js';
 
 const codePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
 const skuPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
@@ -9,7 +10,23 @@ export const warehouseSchema = z.object({
   code: z.string(),
   name: z.string(),
   isActive: z.boolean(),
+  addressLine1: z.string().nullable(),
+  city: z.string().nullable(),
+  state: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  country: z.string().nullable(),
+  phone: z.string().nullable(),
+  version: z.number().int(),
   createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  idempotentReplay: z.boolean().optional(),
+});
+
+export const updateWarehouseRequestSchema = z.object({
+  ...expectedVersionField,
+  name: z.string().trim().min(1).max(120).optional(),
+  isActive: z.boolean().optional(),
+  ...profileUpdateFields,
 });
 
 export const createWarehouseRequestSchema = z.object({
@@ -23,7 +40,29 @@ export const itemSchema = z.object({
   name: z.string(),
   unit: z.string(),
   isActive: z.boolean(),
+  description: z.string().nullable(),
+  category: z.string().nullable(),
+  hsnSac: z.string().nullable(),
+  barcode: z.string().nullable(),
+  reorderLevel: unsignedMoneySchema.nullable(),
+  defaultTaxCodeId: z.uuid().nullable(),
+  version: z.number().int(),
   createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  idempotentReplay: z.boolean().optional(),
+});
+
+export const updateItemRequestSchema = z.object({
+  ...expectedVersionField,
+  name: z.string().trim().min(1).max(200).optional(),
+  unit: z.string().trim().min(1).max(20).optional(),
+  isActive: z.boolean().optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  category: z.string().trim().max(80).nullable().optional(),
+  hsnSac: z.string().trim().max(20).nullable().optional(),
+  barcode: z.string().trim().max(64).nullable().optional(),
+  reorderLevel: unsignedMoneySchema.nullable().optional(),
+  defaultTaxCodeId: z.uuid().nullable().optional(),
 });
 
 export const createItemRequestSchema = z.object({
@@ -136,8 +175,10 @@ export const stockBalanceSchema = z.object({
 
 export type Warehouse = z.infer<typeof warehouseSchema>;
 export type CreateWarehouseRequest = z.infer<typeof createWarehouseRequestSchema>;
+export type UpdateWarehouseRequest = z.infer<typeof updateWarehouseRequestSchema>;
 export type Item = z.infer<typeof itemSchema>;
 export type CreateItemRequest = z.infer<typeof createItemRequestSchema>;
+export type UpdateItemRequest = z.infer<typeof updateItemRequestSchema>;
 export type StockEntryType = z.infer<typeof stockEntryTypeSchema>;
 export type CreateStockEntryRequest = z.infer<typeof createStockEntryRequestSchema>;
 export type StockEntry = z.infer<typeof stockEntrySchema>;

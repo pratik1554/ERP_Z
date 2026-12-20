@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { APP_POOL, withTenantTransaction } from '@erp/db';
+import { APP_POOL, idempotent, withTenantTransaction } from '@erp/db';
 import {
   supplierApAgingSchema,
   supplierPaymentSchema,
@@ -24,6 +24,7 @@ import {
   type CreateSupplierRequest,
   type GoodsReceiptListQuery,
   type PurchaseOrderListQuery,
+  type UpdateSupplierRequest,
 } from '@erp/contracts';
 import {
   DomainError,
@@ -40,7 +41,9 @@ export class ProcurementService {
   async listSuppliers(auth: AuthContext) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
-        `SELECT id, code, name, email, payment_terms_days, is_active, created_at
+        `SELECT id, code, name, email, payment_terms_days, is_active, tax_id, phone,
+                address_line1, address_line2, city, state, postal_code, country,
+                version, created_at, updated_at
          FROM procurement.suppliers
          ORDER BY code`,
       );
@@ -51,29 +54,89 @@ export class ProcurementService {
         email: row.email,
         paymentTermsDays: Number(row.payment_terms_days),
         isActive: row.is_active,
+        taxId: row.tax_id,
+        phone: row.phone,
+        addressLine1: row.address_line1,
+        addressLine2: row.address_line2,
+        city: row.city,
+        state: row.state,
+        postalCode: row.postal_code,
+        country: row.country,
+        version: Number(row.version),
         createdAt: toIsoTimestamp(row.created_at),
+        updatedAt: toIsoTimestamp(row.updated_at),
       }));
     });
   }
 
-  async createSupplier(auth: AuthContext, input: CreateSupplierRequest, correlationId: string) {
+  async createSupplier(
+    auth: AuthContext,
+    input: CreateSupplierRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT procurement.create_supplier($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS supplier`,
-        [
-          createId(),
-          auth.tenantId,
-          auth.userId,
-          input.code.toUpperCase(),
-          input.name,
-          input.email ?? null,
-          input.paymentTermsDays,
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: '/api/v1/procurement/suppliers',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT procurement.create_supplier($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS supplier`,
+            [
+              createId(),
+              auth.tenantId,
+              auth.userId,
+              input.code.toUpperCase(),
+              input.name,
+              input.email ?? null,
+              input.paymentTermsDays,
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return supplierSchema.parse(result.rows[0]?.supplier);
+        },
+        (raw) => supplierSchema.parse(raw),
       );
-      return supplierSchema.parse(result.rows[0]?.supplier);
+    }).catch(mapDatabaseError);
+  }
+
+  async updateSupplier(
+    auth: AuthContext,
+    supplierId: string,
+    input: UpdateSupplierRequest,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({ method: 'PATCH', path: `/api/v1/procurement/suppliers/${supplierId}`, tenantId: auth.tenantId, body: input }),
+        },
+        async () => {
+          const result = await client.query(
+            'SELECT procurement.update_supplier($1,$2,$3,$4,$5::jsonb,$6,$7,$8) AS supplier',
+            [auth.tenantId, auth.userId, supplierId, input.expectedVersion, JSON.stringify(input), createId(), correlationId, createId()],
+          );
+          return supplierSchema.parse(result.rows[0]?.supplier);
+        },
+        (raw) => supplierSchema.parse(raw),
+      );
     }).catch(mapDatabaseError);
   }
 
@@ -147,21 +210,43 @@ export class ProcurementService {
     }).catch(mapDatabaseError);
   }
 
-  async approvePurchaseOrder(auth: AuthContext, orderId: string, correlationId: string) {
+  async approvePurchaseOrder(
+    auth: AuthContext,
+    orderId: string,
+    correlationId: string,
+    idempotencyKey?: string,
+  ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT procurement.approve_purchase_order($1, $2, $3, $4, $5, $6, $7) AS purchase_order`,
-        [
-          orderId,
-          auth.tenantId,
-          auth.userId,
-          createId(),
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: `/api/v1/procurement/purchase-orders/${orderId}/approve`,
+            tenantId: auth.tenantId,
+            body: { orderId },
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT procurement.approve_purchase_order($1, $2, $3, $4, $5, $6, $7) AS purchase_order`,
+            [
+              orderId,
+              auth.tenantId,
+              auth.userId,
+              createId(),
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return purchaseOrderSchema.parse(result.rows[0]?.purchase_order);
+        },
+        (raw) => purchaseOrderSchema.parse(raw),
       );
-      return purchaseOrderSchema.parse(result.rows[0]?.purchase_order);
     }).catch(mapDatabaseError);
   }
 
@@ -170,22 +255,40 @@ export class ProcurementService {
     orderId: string,
     input: CancelPurchaseOrderRequest,
     correlationId: string,
+    idempotencyKey?: string,
   ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT procurement.cancel_purchase_order($1, $2, $3, $4, $5, $6, $7, $8) AS purchase_order`,
-        [
-          orderId,
-          auth.tenantId,
-          auth.userId,
-          input.reason,
-          createId(),
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: `/api/v1/procurement/purchase-orders/${orderId}/cancel`,
+            tenantId: auth.tenantId,
+            body: { orderId, ...input },
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT procurement.cancel_purchase_order($1, $2, $3, $4, $5, $6, $7, $8) AS purchase_order`,
+            [
+              orderId,
+              auth.tenantId,
+              auth.userId,
+              input.reason,
+              createId(),
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return purchaseOrderSchema.parse(result.rows[0]?.purchase_order);
+        },
+        (raw) => purchaseOrderSchema.parse(raw),
       );
-      return purchaseOrderSchema.parse(result.rows[0]?.purchase_order);
     }).catch(mapDatabaseError);
   }
 
@@ -350,23 +453,41 @@ export class ProcurementService {
     invoiceId: string,
     input: CancelSupplierInvoiceRequest,
     correlationId: string,
+    idempotencyKey?: string,
   ) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const result = await client.query(
-        `SELECT procurement.cancel_supplier_invoice($1, $2, $3, $4, $5, $6, $7, $8, $9) AS invoice`,
-        [
-          invoiceId,
-          auth.tenantId,
-          auth.userId,
-          input.businessDate,
-          input.reason,
-          createId(),
-          createId(),
-          correlationId,
-          createId(),
-        ],
+      return idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key: idempotencyKey,
+          hash: hashRequest({
+            method: 'POST',
+            path: `/api/v1/procurement/invoices/${invoiceId}/cancel`,
+            tenantId: auth.tenantId,
+            body: { invoiceId, ...input },
+          }),
+        },
+        async () => {
+          const result = await client.query(
+            `SELECT procurement.cancel_supplier_invoice($1, $2, $3, $4, $5, $6, $7, $8, $9) AS invoice`,
+            [
+              invoiceId,
+              auth.tenantId,
+              auth.userId,
+              input.businessDate,
+              input.reason,
+              createId(),
+              createId(),
+              correlationId,
+              createId(),
+            ],
+          );
+          return supplierInvoiceSchema.parse(result.rows[0]?.invoice);
+        },
+        (raw) => supplierInvoiceSchema.parse(raw),
       );
-      return supplierInvoiceSchema.parse(result.rows[0]?.invoice);
     }).catch(mapDatabaseError);
   }
 

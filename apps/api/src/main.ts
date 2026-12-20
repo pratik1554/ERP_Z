@@ -11,6 +11,7 @@ import { SwaggerModule } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { createOpenApiDocument } from './openapi.js';
+import { registerSecurity } from './security.js';
 
 if (existsSync('.env')) {
   loadEnvFile('.env');
@@ -48,6 +49,7 @@ if (process.env.ERP_LOCAL_DESKTOP === '1') {
   });
 }
 app.useLogger(app.get(Logger));
+registerSecurity(app.getHttpAdapter().getInstance());
 SwaggerModule.setup('docs', app, openApiDocument);
 
 await app.listen(port, '127.0.0.1');

@@ -33,6 +33,8 @@ import {
   type Warehouse,
 } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
+import { usePostingKey } from '../../utils/idempotency';
+import { today } from '../../utils/dates';
 
 function formatDecimal(value: string): string {
   if (!value.includes('.')) return value;
@@ -127,13 +129,23 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
     },
   });
 
+  const supplierKey = usePostingKey();
+  const orderKey = usePostingKey();
+  const approveKey = usePostingKey();
+  const cancelKey = usePostingKey();
+  const receiveKey = usePostingKey();
+
   const createSupplierMutation = useMutation({
     mutationFn: async (input: CreateSupplierRequest) => {
-      const { data, error } = await api.POST('/procurement/suppliers', { body: input });
+      const { data, error } = await api.POST('/procurement/suppliers', {
+        params: { header: { 'Idempotency-Key': supplierKey.current() } },
+        body: input,
+      });
       if (error) throw error;
       return data;
     },
     onSuccess: async (created) => {
+      supplierKey.rotate();
       await invalidateProcurement();
       notifications.show({
         color: 'green',
@@ -149,13 +161,14 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
   const createOrderMutation = useMutation({
     mutationFn: async (input: CreatePurchaseOrderRequest) => {
       const { data, error } = await api.POST('/procurement/purchase-orders', {
-        params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
+        params: { header: { 'Idempotency-Key': orderKey.current() } },
         body: input,
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (data) => {
+      orderKey.rotate();
       await invalidateProcurement();
       notifications.show({
         color: 'green',
@@ -171,12 +184,13 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
   const approveMutation = useMutation({
     mutationFn: async (orderId: string) => {
       const { data, error } = await api.POST('/procurement/purchase-orders/{id}/approve', {
-        params: { path: { id: orderId } },
+        params: { path: { id: orderId }, header: { 'Idempotency-Key': approveKey.current() } },
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (order) => {
+      approveKey.rotate();
       await invalidateProcurement();
       notifications.show({
         color: 'green',
@@ -192,13 +206,14 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
   const cancelMutation = useMutation({
     mutationFn: async (input: { orderId: string; reason: string }) => {
       const { data, error } = await api.POST('/procurement/purchase-orders/{id}/cancel', {
-        params: { path: { id: input.orderId } },
+        params: { path: { id: input.orderId }, header: { 'Idempotency-Key': cancelKey.current() } },
         body: { reason: input.reason },
       });
       if (error) throw error;
       return data;
     },
     onSuccess: async (order) => {
+      cancelKey.rotate();
       setCancelTarget(undefined);
       await invalidateProcurement();
       notifications.show({
@@ -217,7 +232,7 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
       const { data, error } = await api.POST('/procurement/purchase-orders/{id}/receipts', {
         params: {
           path: { id: input.orderId },
-          header: { 'Idempotency-Key': crypto.randomUUID() },
+          header: { 'Idempotency-Key': receiveKey.current() },
         },
         body: input.receipt,
       });
@@ -225,6 +240,7 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
       return data;
     },
     onSuccess: async (data) => {
+      receiveKey.rotate();
       setReceiveTarget(undefined);
       await invalidateProcurement();
       notifications.show({
@@ -537,7 +553,7 @@ function CreatePurchaseOrderForm({
   onSubmit: (input: CreatePurchaseOrderRequest) => Promise<void>;
 }) {
   const [supplierId, setSupplierId] = useState('');
-  const [businessDate, setBusinessDate] = useState('2026-12-15');
+  const [businessDate, setBusinessDate] = useState(today);
   const [expectedDate, setExpectedDate] = useState('');
   const [currency, setCurrency] = useState('INR');
   const [description, setDescription] = useState('');
@@ -796,7 +812,7 @@ function ReceiveOrderModal({
   onSubmit: (input: CreateGoodsReceiptRequest) => Promise<void>;
   onClose: () => void;
 }) {
-  const [businessDate, setBusinessDate] = useState('2026-12-16');
+  const [businessDate, setBusinessDate] = useState(today);
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState<Record<string, { quantity: string; warehouseId: string }>>({});
   const [formError, setFormError] = useState<string>();

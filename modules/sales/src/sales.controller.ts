@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -25,6 +26,7 @@ import {
   customerReceiptListQuerySchema,
   customerReceiptSchema,
   customerSchema,
+  entityParamsSchema,
   invoiceListQuerySchema,
   invoiceSchema,
   postCustomerReceiptResponseSchema,
@@ -36,6 +38,7 @@ import {
   salesOrderSchema,
   shipmentListQuerySchema,
   shipmentSchema,
+  updateCustomerRequestSchema,
   type ArAgingQuery,
   type AuthContext,
   type CancelInvoiceRequest,
@@ -49,12 +52,15 @@ import {
   type InvoiceListQuery,
   type SalesOrderListQuery,
   type ShipmentListQuery,
+  type UpdateCustomerRequest,
 } from '@erp/contracts';
 import { createZodDto, ZodResponse } from 'nestjs-zod';
 import type { FastifyRequest } from 'fastify';
 import { SalesService } from './sales.service.js';
 
 class CreateCustomerRequestDto extends createZodDto(createCustomerRequestSchema) {}
+class UpdateCustomerRequestDto extends createZodDto(updateCustomerRequestSchema) {}
+class EntityParamsDto extends createZodDto(entityParamsSchema) {}
 class CreateSalesOrderRequestDto extends createZodDto(createSalesOrderRequestSchema) {}
 class CancelSalesOrderRequestDto extends createZodDto(cancelSalesOrderRequestSchema) {}
 class CreateShipmentRequestDto extends createZodDto(createShipmentRequestSchema) {}
@@ -93,16 +99,39 @@ export class SalesController {
 
   @Post('customers')
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 201, type: CustomerDto })
   createCustomer(
     @CurrentAuth() auth: AuthContext,
     @Body() body: CreateCustomerRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.sales.createCustomer(
       auth,
       body as CreateCustomerRequest,
       request.correlationId ?? newId(),
+      idempotencyKey,
+    );
+  }
+
+  @Patch('customers/:id')
+  @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ZodResponse({ status: 200, type: CustomerDto })
+  updateCustomer(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: EntityParamsDto,
+    @Body() body: UpdateCustomerRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.sales.updateCustomer(
+      auth,
+      params.id,
+      body as UpdateCustomerRequest,
+      request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
@@ -152,27 +181,32 @@ export class SalesController {
   @Post('sales-orders/:id/approve')
   @HttpCode(200)
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: SalesOrderDto })
   approveSalesOrder(
     @CurrentAuth() auth: AuthContext,
     @Param() params: SalesOrderParamsDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.sales.approveSalesOrder(
       auth,
       params.id,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
   @Post('sales-orders/:id/cancel')
   @HttpCode(200)
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: SalesOrderDto })
   cancelSalesOrder(
     @CurrentAuth() auth: AuthContext,
     @Param() params: SalesOrderParamsDto,
     @Body() body: CancelSalesOrderRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.sales.cancelSalesOrder(
@@ -180,6 +214,7 @@ export class SalesController {
       params.id,
       body as CancelSalesOrderRequest,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
@@ -258,11 +293,13 @@ export class SalesController {
   @Post('invoices/:id/cancel')
   @HttpCode(200)
   @Roles('tenant_admin', 'accountant')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ZodResponse({ status: 200, type: InvoiceDto })
   cancelInvoice(
     @CurrentAuth() auth: AuthContext,
     @Param() params: SalesOrderParamsDto,
     @Body() body: CancelInvoiceRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: FastifyRequest,
   ) {
     return this.sales.cancelInvoice(
@@ -270,6 +307,7 @@ export class SalesController {
       params.id,
       body as CancelInvoiceRequest,
       request.correlationId ?? newId(),
+      idempotencyKey,
     );
   }
 
