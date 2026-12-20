@@ -10,3 +10,4 @@ export * from './procurement.js';
 export * from './reporting.js';
 export * from './sales.js';
 export * from './taxes.js';
+export * from './treasury.js';

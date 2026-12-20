@@ -14,6 +14,7 @@ import {
 import { LoggerModule } from 'nestjs-pino';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { AdjustmentsController, AdjustmentsService } from './adjustments.js';
+import { TreasuryController, TreasuryService } from './treasury.js';
 import { TaxesController, TaxesService } from './taxes.js';
 import { DatabaseModule } from './database.module.js';
 
@@ -40,10 +41,11 @@ import { DatabaseModule } from './database.module.js';
     ProcurementModule,
     SalesModule,
   ],
-  controllers: [AdjustmentsController, TaxesController],
+  controllers: [AdjustmentsController, TaxesController, TreasuryController],
   providers: [
     AdjustmentsService,
     TaxesService,
+    TreasuryService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

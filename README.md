@@ -25,6 +25,7 @@ A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, 
 - Real-PostgreSQL integration tests, including cross-tenant denial, period controls, statement math, checkpoint tamper detection, and append-only enforcement.
 - Inventory warehouses/items, immutable movements, moving weighted-average costs and automatic inventory journals. See [valuation and opening balances](docs/inventory-valuation.md).
 - Procurement suppliers, purchase-order approval/cancellation, partial goods receipts, over-receipt protection, and atomic stock receipts.
+- [Banking & Treasury](docs/banking-and-treasury.md) with CSV and Excel import, transfers, fee and interest journals, matching and reconciliation history.
 - [Tax management](docs/tax-management.md) with effective rates, invoice postings and ledger reconciliation.
 - [Returns and notes](docs/returns-and-notes.md) for purchases and sales, including linked supplier debits, customer credits and refund balances.
 - [Supplier invoicing and payables](docs/supplier-payables.md) with automatic clearing of 2100, supplier payments and historical aging.

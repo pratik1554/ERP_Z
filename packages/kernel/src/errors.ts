@@ -17,6 +17,14 @@ export class DomainError extends Error {
 }
 
 export const databaseErrorCodes: Record<string, { status: number; detail: string }> = {
+  TREASURY_ACCESS: { status: 403, detail: 'Only administrators can add accounts. Auditors have read-only access.' },
+  TREASURY_INVALID: { status: 422, detail: 'Check statement dates, reference and transaction direction.' },
+  TREASURY_DUPLICATE: { status: 409, detail: 'Account code or transfer reference already used.' },
+  TREASURY_SEQUENCE: { status: 409, detail: 'Finish the open statement first. Continue from the prior closing date and balance. The first opening must equal the prior book balance.' },
+  TREASURY_TOTAL: { status: 422, detail: 'Opening balance plus signed transactions must equal the closing balance.' },
+  TREASURY_MATCH: { status: 409, detail: 'Choose an unused line of the same signed amount. Only unmatched drafts can be discarded.' },
+  TREASURY_CLOSED: { status: 409, detail: 'Select an open statement for this account.' },
+  TREASURY_INCOMPLETE: { status: 409, detail: 'Match every statement row and resolve the difference before finalizing.' },
   MEMBER_ADMIN_REQUIRED: { status: 403, detail: 'Only an administrator can manage users' },
   SELF_CHANGE_FORBIDDEN: { status: 403, detail: 'You cannot change your own access or reset your own account here' },
   MEMBER_NOT_FOUND: { status: 404, detail: 'No eligible user found in this tenant' },

@@ -54,6 +54,9 @@ const accounts = [
   ['5200', 'Purchase price variance', 'expense'],
   ['1300', 'Input tax credit', 'asset'],
   ['2300', 'Output tax payable', 'liability'],
+  ['1010', 'Operating bank', 'asset'],
+  ['4100', 'Bank interest income', 'revenue'],
+  ['5300', 'Bank charges', 'expense'],
 ] as const;
 
 const accountIdsByTenant: Record<string, readonly string[]> = {
@@ -72,6 +75,9 @@ const accountIdsByTenant: Record<string, readonly string[]> = {
     '01900000-0000-7000-8000-000000000112',
     '01900000-0000-7000-8000-000000000113',
     '01900000-0000-7000-8000-000000000114',
+    '01900000-0000-7000-8000-000000000115',
+    '01900000-0000-7000-8000-000000000116',
+    '01900000-0000-7000-8000-000000000117',
   ],
   [seedIds.tenantB]: [
     seedIds.cashB,
@@ -88,6 +94,9 @@ const accountIdsByTenant: Record<string, readonly string[]> = {
     '01900000-0000-7000-8000-000000000212',
     '01900000-0000-7000-8000-000000000213',
     '01900000-0000-7000-8000-000000000214',
+    '01900000-0000-7000-8000-000000000215',
+    '01900000-0000-7000-8000-000000000216',
+    '01900000-0000-7000-8000-000000000217',
   ],
 };
 

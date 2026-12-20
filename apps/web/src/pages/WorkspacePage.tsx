@@ -1,7 +1,8 @@
+import { TreasuryTab } from '../features/treasury/TreasuryTab';
 import { Brand } from '../components/Brand';
 import { useCallback, useEffect, useState } from 'react';
 import { Burger, Button, Drawer, Title } from '@mantine/core';
-import { IconBuilding, IconReceiptTax, IconReceiptRefund, IconBook2, IconCalendarStats, IconChartHistogram, IconLogout, IconPackages, IconReceipt2, IconShieldLock, IconShoppingCart, IconUsers } from '@tabler/icons-react';
+import { IconBuildingBank, IconBuilding, IconReceiptTax, IconReceiptRefund, IconBook2, IconCalendarStats, IconChartHistogram, IconLogout, IconPackages, IconReceipt2, IconShieldLock, IconShoppingCart, IconUsers } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Session } from '@erp/contracts';
 import { api, setAccessToken } from '../api/client';
@@ -48,6 +49,7 @@ export function WorkspacePage() {
   const canAudit = role === 'tenant_admin' || role === 'auditor';
   const modules = [
     { id: 'ledger', name: 'Ledger', group: 'Finance', icon: IconBook2 },
+    { id: 'treasury', name: 'Banking & Treasury', group: 'Finance', icon: IconBuildingBank },
     { id: 'reports', name: 'Reports', group: 'Finance', icon: IconChartHistogram },
     { id: 'periods', name: 'Periods', group: 'Finance', icon: IconCalendarStats },
     { id: 'taxes', name: 'Taxes', group: 'Finance', icon: IconReceiptTax },
@@ -99,6 +101,7 @@ export function WorkspacePage() {
         </header>
         <div className="page-content">
           <Title order={1}>{active === 'ledger' ? 'General ledger' : current.name}</Title>
+        <section hidden={active !== 'treasury'}><TreasuryTab key={tenantId} tenantId={tenantId} role={role} active={active === 'treasury'} /></section>
         <section hidden={active !== 'ledger'}><LedgerTab tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'reports'}><ReportsTab tenantId={tenantId} role={role} /></section>
         <section hidden={active !== 'periods'}><PeriodsTab tenantId={tenantId} role={role} /></section>

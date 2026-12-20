@@ -2,7 +2,7 @@
 
 ## Automated evidence
 
-The following commands pass in the current repository:
+Standard verification commands
 
 ```powershell
 pnpm lint
@@ -14,12 +14,15 @@ pnpm audit --prod --audit-level=high
 
 Results verified on 2026-12-20 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 18.7:
 
-- Dependency boundaries: no violations (167 modules, 140 dependencies).
+- Dependency boundaries: no violations (179 modules, 154 dependencies).
 - Unit tests: 5 passing money/request-hash tests.
-- API integration tests: 57 passing on real PostgreSQL 18.7, including a local OpenID Connect issuer with RSA-signed tokens, 27 Inventory/Procurement/Sales tests, and concurrent write-path tests.
+- API integration tests: 64 passing on real PostgreSQL 18.7, including a local OpenID Connect issuer with RSA-signed tokens, 27 Inventory/Procurement/Sales tests, and concurrent write-path tests.
 - Seven of the API tests cover tax scheduling, access controls, invoice and note postings, reconciliation, retries, concurrent requests and rollback. Three web tests cover tax previews and workspace rendering.
+- Banking & Treasury coverage includes six API tests for permissions, tenant isolation, matching, concurrency, opening balances, journal rollback and historical snapshots. A seventh integration test reconciles AP and AR without additional journals. Five web tests cover statement date defaults, CSV, an XLSX fixture, input errors and auditor visibility.
+- Browser check on isolated PostgreSQL with the compiled client. Imported two sample transactions, posted a 12.50 charge and 15.00 of interest, and finalized at 2.50 with no unmatched rows or browser warnings. Fixed the blank first start date observed during that check and added automated coverage.
+- Desktop owner recovery has a separate isolated PostgreSQL test. Its deadline is checked against the issuing database clock.
 - Archive adapter: one test using simulated AWS clients and local RSA signatures. No live cloud account was used.
-- Migration integration test: all twelve migrations roll down and back up, including identity, inventory, procurement, sales, write-path hardening, sales invoicing, inventory valuation, supplier payables, returns and tax schemas.
+- Migration integration test: all thirteen migrations roll down and back up, including identity, inventory, procurement, sales, write-path hardening, sales invoicing, inventory valuation, supplier payables, returns, tax and treasury schemas.
 - Desktop migration 006 to 012 on 2026-12-20. Verified the offline backup with SHA-256 and ran recovery and all six pending migrations on a restored copy before upgrading the desktop. Existing journal, audit, stock entry and goods receipt counts were preserved. Readiness returned HTTP 200 and the desktop sign-in page loaded.
 - Browser verification on an isolated instance using the same compiled client. Checked inventory, payables, sales and returns screens. An administrator saved a rate and selected it on a sales invoice. An auditor could view the saved schedule without the add button. No browser warnings or errors were observed.
 - Earlier desktop upgrade: backup taken before migration. Verified readiness and rejection of the demo-token endpoint. Tested user creation, activation and auditor access on an isolated database with the compiled web application.

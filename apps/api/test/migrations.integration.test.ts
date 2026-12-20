@@ -72,6 +72,8 @@ describe('migrations', () => {
     expect(returns.rows[0]?.table_name).toBe('adjustments.documents');
     const taxes = await pool.query("SELECT to_regclass('taxes.tax_ledger') AS ledger");
     expect(taxes.rows[0]?.ledger).toBe('taxes.tax_ledger');
+    const banking = await pool.query("SELECT to_regclass('treasury.statements') AS statements");
+    expect(banking.rows[0]?.statements).toBe('treasury.statements');
     const auditTrigger = await pool.query(
       "SELECT tgname FROM pg_trigger WHERE tgrelid = 'audit.audit_events'::regclass AND tgname = 'audit_events_append_only'",
     );

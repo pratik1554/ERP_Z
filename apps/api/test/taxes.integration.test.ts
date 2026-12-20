@@ -450,4 +450,57 @@ describe('Tax management', () => {
     expect(report.inputTax).toBe(report.inputLedger);
     expect(report.outputTax).toBe(report.outputLedger);
   });
+
+  it('reconciles supplier payments and customer receipts without duplicating their journals', async () => {
+    const { accountId } = await create(
+      '/api/v1/treasury',
+      { command: { kind: 'account', code: '1081', name: 'Settlements' } },
+      'bank-account',
+      adminToken,
+    );
+    const businessDate = '2026-12-19';
+    for (const purchase of [true, false]) {
+      const key = 'settlement-' + purchase;
+      const doc = await source(purchase, key, true);
+      const base = purchase ? '/api/v1/procurement' : '/api/v1/sales';
+      const { invoice } = await create(
+        base + '/invoices',
+        {
+          businessDate,
+          dueDate: null,
+          taxCodeId,
+          ...(purchase ? { receiptId: doc.id, supplierReference: 'BANK-INVOICE' } : { shipmentId: doc.id }),
+        },
+        key + '-invoice',
+      );
+      await create(
+        base + (purchase ? '/supplier-payments' : '/customer-receipts'),
+        { invoiceId: invoice.id, businessDate, accountId, amount: purchase ? '10' : '22', reference: key },
+        key + '-payment',
+      );
+    }
+    const count = async () =>
+      (await migrationPool.query('SELECT count(*) FROM finance.journal_entries')).rows[0].count;
+    const before = await count();
+    const result = await create(
+      '/api/v1/treasury',
+      {
+        command: {
+          kind: 'import',
+          accountId,
+          from: businessDate,
+          to: businessDate,
+          opening: '0',
+          closing: '12',
+          rows: [
+            { date: businessDate, amount: '-10', reference: 'settlement-true' },
+            { date: businessDate, amount: '22', reference: 'settlement-false' },
+          ],
+        },
+      },
+      'bank-import',
+    );
+    expect(result.autoMatched).toBe(2);
+    expect(await count()).toBe(before);
+  });
 });
