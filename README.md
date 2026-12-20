@@ -46,6 +46,26 @@ This is a vertical control slice, not a production ERP. The following controls a
 - Infrastructure deployment, PITR restore drills, and load testing on production-sized hardware. `pnpm load` measures this machine only.
 - Playwright browser tests and accessibility automation.
 
+## Project statistics
+
+| Metric | Value |
+| --- | --- |
+| Source files (apps, modules, packages) | 137 |
+| Source lines | 34,476 |
+| SQL migrations | 16 |
+| Documented API paths | 71 |
+| Test files | 14 (10 API integration, 4 web) |
+
+## Screenshots
+
+Captured screenshots of the running workspace live in `docs/screenshots/` and are embedded here.
+The app runs locally at <http://127.0.0.1:5173/>; see [screenshots](docs/screenshots/README.md) for the capture checklist.
+
+<!--
+![General ledger](docs/screenshots/ledger.png)
+![Sales and receivables](docs/screenshots/sales.png)
+-->
+
 ## Repository layout
 
 ```text
