@@ -452,7 +452,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                 <Table.Th>Date</Table.Th>
                 <Table.Th>Customer</Table.Th>
                 <Table.Th>Status</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Total</Table.Th>
+                <Table.Th className="numeric-cell">Total</Table.Th>
                 <Table.Th>Lines</Table.Th>
                 {canWrite ? <Table.Th>Actions</Table.Th> : null}
               </Table.Tr>
@@ -664,9 +664,9 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                 <Table.Th>Customer</Table.Th>
                 <Table.Th>Due</Table.Th>
                 <Table.Th>Status</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Total</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Paid</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Outstanding</Table.Th>
+                <Table.Th className="numeric-cell">Total</Table.Th>
+                <Table.Th className="numeric-cell">Paid</Table.Th>
+                <Table.Th className="numeric-cell">Outstanding</Table.Th>
                 {canWrite ? <Table.Th>Actions</Table.Th> : null}
               </Table.Tr>
             </Table.Thead>
@@ -742,7 +742,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                   <Table.Th>Date</Table.Th>
                   <Table.Th>Invoice</Table.Th>
                   <Table.Th>Reference</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Amount</Table.Th>
+                  <Table.Th className="numeric-cell">Amount</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -820,12 +820,12 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Customer</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Current</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>1–30</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>31–60</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>61–90</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Over 90</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Total</Table.Th>
+                <Table.Th className="numeric-cell">Current</Table.Th>
+                <Table.Th className="numeric-cell">1–30</Table.Th>
+                <Table.Th className="numeric-cell">31–60</Table.Th>
+                <Table.Th className="numeric-cell">61–90</Table.Th>
+                <Table.Th className="numeric-cell">Over 90</Table.Th>
+                <Table.Th className="numeric-cell">Total</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -953,7 +953,7 @@ function CreateSalesOrderForm({
       })),
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Sales order is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Sales order is invalid');
       return;
     }
     try {
@@ -1106,7 +1106,7 @@ function CreateCustomerForm({
       paymentTermsDays: Number(paymentTermsDays.trim()),
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Customer is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Customer is invalid');
       return;
     }
     try {
@@ -1218,7 +1218,7 @@ function ShipOrderModal({
       lines,
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Shipment is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Shipment is invalid');
       return;
     }
     try {
@@ -1260,9 +1260,9 @@ function ShipOrderModal({
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Line</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Ordered</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Shipped</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Remaining</Table.Th>
+                <Table.Th className="numeric-cell">Ordered</Table.Th>
+                <Table.Th className="numeric-cell">Shipped</Table.Th>
+                <Table.Th className="numeric-cell">Remaining</Table.Th>
                 <Table.Th>Ship quantity</Table.Th>
                 <Table.Th>Warehouse</Table.Th>
               </Table.Tr>
@@ -1411,7 +1411,7 @@ function CreateInvoiceForm({
       taxCodeId,
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Invoice is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Invoice is invalid');
       return;
     }
     try {
@@ -1510,7 +1510,7 @@ function CreateCustomerReceiptForm({
       reference: reference.trim() ? reference.trim() : null,
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Customer receipt is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Customer receipt is invalid');
       return;
     }
     try {
@@ -1591,7 +1591,7 @@ function CancelInvoiceModal({
     setFormError(undefined);
     const parsed = cancelInvoiceRequestSchema.safeParse({ businessDate, reason: reason.trim() });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Cancellation is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Cancellation is invalid');
       return;
     }
     try {

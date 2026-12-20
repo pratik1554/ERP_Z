@@ -85,7 +85,7 @@ export function TreasuryTab({
   const save = useMutation({
     mutationFn: async (command: BankCommand) => {
       const checked = bankRequest.safeParse({ command });
-      if (!checked.success) throw Error(checked.error.issues[0]?.message ?? 'Check the form.');
+      if (!checked.success) throw Error(checked.error.issues.map((issue) => issue.message).join('; ') || 'Check the form.');
       const body = JSON.stringify(checked.data);
       if (request.current.body !== body) request.current = { key: crypto.randomUUID(), body };
       const { data, error } = await api.POST('/treasury', {

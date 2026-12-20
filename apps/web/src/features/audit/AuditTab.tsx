@@ -369,7 +369,19 @@ function AuditEventTable({
       </Table.Thead>
       <Table.Tbody>
         {events.map((event) => (
-          <Table.Tr key={event.id} style={{ cursor: 'pointer' }} onClick={() => onSelect(event)}>
+          <Table.Tr
+            key={event.id}
+            tabIndex={0}
+            role="button"
+            style={{ cursor: 'pointer' }}
+            onClick={() => onSelect(event)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSelect(event);
+              }
+            }}
+          >
             <Table.Td>{new Date(event.occurredAt).toLocaleString()}</Table.Td>
             <Table.Td><Code>{event.action}</Code></Table.Td>
             <Table.Td>{event.entityType}</Table.Td>

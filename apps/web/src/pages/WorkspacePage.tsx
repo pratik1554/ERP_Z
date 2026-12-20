@@ -1,7 +1,7 @@
 import { TreasuryTab } from '../features/treasury/TreasuryTab';
 import { Brand } from '../components/Brand';
 import { useCallback, useEffect, useState } from 'react';
-import { Burger, Button, Drawer, Title } from '@mantine/core';
+import { Alert, Burger, Button, Drawer, Title } from '@mantine/core';
 import { IconCalendarCheck, IconBuildingBank, IconBuilding, IconReceiptTax, IconReceiptRefund, IconBook2, IconCalendarStats, IconChartHistogram, IconLogout, IconPackages, IconReceipt2, IconShieldLock, IconShoppingCart, IconUsers } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Session } from '@erp/contracts';
@@ -20,11 +20,34 @@ import { UsersTab } from '../features/identity/UsersTab';
 import { SettingsTab } from '../features/settings/SettingsTab';
 import { Login, ChangePassword } from '../features/identity/Login';
 
+const tabFromUrl = () => new URLSearchParams(location.search).get('tab') ?? 'ledger';
+
 export function WorkspacePage() {
-  const [active, setActive] = useState('ledger');
+  const [active, setActive] = useState(tabFromUrl);
+  // Mount a tab the first time it is opened, then keep it alive so form drafts
+  // survive navigation without firing every module's queries at sign-in.
+  const [mounted, setMounted] = useState<string[]>(() => [tabFromUrl()]);
+  const [expiring, setExpiring] = useState(false);
   const [menu, setMenu] = useState(false);
   const [session, setSession] = useState<Session>();
   const cache = useQueryClient();
+  const select = useCallback((id: string) => {
+    setActive(id);
+    setMenu(false);
+    const url = new URL(location.href);
+    if (id === 'ledger') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', id);
+    history.pushState(null, '', url);
+    window.scrollTo(0, 0);
+  }, []);
+  useEffect(() => {
+    const sync = () => setActive(tabFromUrl());
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  useEffect(() => {
+    setMounted((current) => (current.includes(active) ? current : [...current, active]));
+  }, [active]);
   const enter = useCallback((next: Session) => {
     setAccessToken(next.accessToken);
     setSession(next);
@@ -33,15 +56,20 @@ export function WorkspacePage() {
     setAccessToken(undefined);
     setActive('ledger');
     setMenu(false);
+    setExpiring(false);
+    history.replaceState(null, '', location.pathname);
     setSession(undefined);
     cache.clear();
   }, [cache]);
   useEffect(() => {
     window.addEventListener('erp:session-ended', clear);
     if (!session) return () => window.removeEventListener('erp:session-ended', clear);
+    setExpiring(false);
+    const warn = setTimeout(() => setExpiring(true), Math.max(0, session.expiresIn * 1000 - 60_000));
     const timeout = setTimeout(clear, session.expiresIn * 1000);
     return () => {
       window.removeEventListener('erp:session-ended', clear);
+      clearTimeout(warn);
       clearTimeout(timeout);
     };
   }, [clear, session]);
@@ -74,7 +102,7 @@ export function WorkspacePage() {
             <div className="group-label">{group}</div>
             {modules.filter(item => item.group === group).map(({ icon: Icon, id, name }) => (
               <button key={id} aria-current={active === id ? 'page' : undefined}
-                onClick={() => { setActive(id); setMenu(false); window.scrollTo(0, 0); }}>
+                onClick={() => select(id)}>
                 <Icon size={19} stroke={1.7} aria-hidden="true" />{name}
               </button>
             ))}
@@ -105,19 +133,24 @@ export function WorkspacePage() {
         </header>
         <div className="page-content">
           <Title order={1}>{active === 'ledger' ? 'General ledger' : current.name}</Title>
-        <section hidden={active !== 'treasury'}><TreasuryTab key={tenantId} tenantId={tenantId} role={role} active={active === 'treasury'} /></section>
-        <section hidden={active !== 'ledger'}><LedgerTab tenantId={tenantId} role={role} /></section>
-        <section hidden={active !== 'reports'}><ReportsTab tenantId={tenantId} role={role} /></section>
-        <section hidden={active !== 'periods'}><PeriodsTab tenantId={tenantId} role={role} /></section>
-        {active === 'year-end' && <YearEndTab key={tenantId} tenantId={tenantId} role={role} />}
-        <section hidden={active !== 'inventory'}><InventoryTab tenantId={tenantId} role={role} /></section>
-        <section hidden={active !== 'procurement'}><ProcurementTab tenantId={tenantId} role={role} /></section>
-        <section hidden={active !== 'sales'}><SalesTab tenantId={tenantId} role={role} /></section>
-        <section hidden={active !== 'taxes'}><TaxesTab key={tenantId} tenantId={tenantId} role={role} /></section>
-        <section hidden={active !== 'returns'}><ReturnsTab key={tenantId} tenantId={tenantId} role={role} /></section>
-        <section hidden={active !== 'settings'}><SettingsTab key={tenantId} tenantId={tenantId} role={role} /></section>
-        {canAudit && <section hidden={active !== 'audit'}><AuditTab tenantId={tenantId} role={role} /></section>}
-        {role === 'tenant_admin' && <section hidden={active !== 'users'}><UsersTab session={session} /></section>}
+          {expiring && (
+            <Alert color="orange" title="Session expiring" mb="md">
+              Your session ends in about a minute. Sign in again to continue; unsaved changes will be lost.
+            </Alert>
+          )}
+        {mounted.includes('treasury') && <section hidden={active !== 'treasury'}><TreasuryTab key={tenantId} tenantId={tenantId} role={role} active={active === 'treasury'} /></section>}
+        {mounted.includes('ledger') && <section hidden={active !== 'ledger'}><LedgerTab tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('reports') && <section hidden={active !== 'reports'}><ReportsTab tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('periods') && <section hidden={active !== 'periods'}><PeriodsTab tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('year-end') && <section hidden={active !== 'year-end'}><YearEndTab key={tenantId} tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('inventory') && <section hidden={active !== 'inventory'}><InventoryTab tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('procurement') && <section hidden={active !== 'procurement'}><ProcurementTab tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('sales') && <section hidden={active !== 'sales'}><SalesTab tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('taxes') && <section hidden={active !== 'taxes'}><TaxesTab key={tenantId} tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('returns') && <section hidden={active !== 'returns'}><ReturnsTab key={tenantId} tenantId={tenantId} role={role} /></section>}
+        {mounted.includes('settings') && <section hidden={active !== 'settings'}><SettingsTab key={tenantId} tenantId={tenantId} role={role} /></section>}
+        {canAudit && mounted.includes('audit') && <section hidden={active !== 'audit'}><AuditTab tenantId={tenantId} role={role} /></section>}
+        {role === 'tenant_admin' && mounted.includes('users') && <section hidden={active !== 'users'}><UsersTab session={session} /></section>}
         </div>
       </main>
     </div>

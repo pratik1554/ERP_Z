@@ -245,9 +245,9 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
                   <Table.Th>Item</Table.Th>
                   <Table.Th>Warehouse</Table.Th>
                   <Table.Th>Unit</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Quantity</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Average cost</Table.Th>
-                  <Table.Th style={{ textAlign: 'right' }}>Stock value</Table.Th>
+                  <Table.Th className="numeric-cell">Quantity</Table.Th>
+                  <Table.Th className="numeric-cell">Average cost</Table.Th>
+                  <Table.Th className="numeric-cell">Stock value</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -511,7 +511,7 @@ function StockEntryForm({
     };
     const parsed = createStockEntryRequestSchema.safeParse(payload);
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Stock entry is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Stock entry is invalid');
       return;
     }
     try {
@@ -661,7 +661,7 @@ function CreateWarehouseForm({
     setFormError(undefined);
     const parsed = createWarehouseRequestSchema.safeParse({ code, name });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Warehouse is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Warehouse is invalid');
       return;
     }
     try {
@@ -713,7 +713,7 @@ function CreateItemForm({
     setFormError(undefined);
     const parsed = createItemRequestSchema.safeParse({ sku, name, unit });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Item is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Item is invalid');
       return;
     }
     try {

@@ -315,7 +315,7 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
                 <Table.Th>Date</Table.Th>
                 <Table.Th>Supplier</Table.Th>
                 <Table.Th>Status</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Total</Table.Th>
+                <Table.Th className="numeric-cell">Total</Table.Th>
                 <Table.Th>Lines</Table.Th>
                 {canWrite ? <Table.Th>Actions</Table.Th> : null}
               </Table.Tr>
@@ -595,7 +595,7 @@ function CreatePurchaseOrderForm({
       })),
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Purchase order is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Purchase order is invalid');
       return;
     }
     try {
@@ -748,7 +748,7 @@ function CreateSupplierForm({
       paymentTermsDays: Number(paymentTermsDays.trim()),
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Supplier is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Supplier is invalid');
       return;
     }
     try {
@@ -860,7 +860,7 @@ function ReceiveOrderModal({
       lines,
     });
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Goods receipt is invalid');
+      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Goods receipt is invalid');
       return;
     }
     try {
@@ -902,9 +902,9 @@ function ReceiveOrderModal({
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Line</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Ordered</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Received</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Remaining</Table.Th>
+                <Table.Th className="numeric-cell">Ordered</Table.Th>
+                <Table.Th className="numeric-cell">Received</Table.Th>
+                <Table.Th className="numeric-cell">Remaining</Table.Th>
                 <Table.Th>Receive quantity</Table.Th>
                 <Table.Th>Warehouse</Table.Th>
               </Table.Tr>

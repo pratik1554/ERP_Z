@@ -1,5 +1,6 @@
 import { Table, Text } from '@mantine/core';
 import type { StatementRow } from '@erp/contracts';
+import { formatMoney } from '../utils/money';
 
 export function StatementTable({
   rows,
@@ -26,7 +27,7 @@ export function StatementTable({
           <Table.Tr key={row.accountId}>
             <Table.Td>{row.code}</Table.Td>
             <Table.Td>{row.name}</Table.Td>
-            <Table.Td className="numeric-cell">{row.amount}</Table.Td>
+            <Table.Td className="numeric-cell">{formatMoney(row.amount)}</Table.Td>
           </Table.Tr>
         ))}
       </Table.Tbody>

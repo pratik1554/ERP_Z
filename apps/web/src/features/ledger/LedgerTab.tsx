@@ -37,6 +37,7 @@ import {
 import { api, errorMessage } from '../../api/client';
 import { usePostingKey } from '../../utils/idempotency';
 import { today, yearEnd } from '../../utils/dates';
+import { formatMoney } from '../../utils/money';
 
 export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRole }) {
   const queryClient = useQueryClient();
@@ -153,9 +154,9 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
     <>
       <div className="ledger-summary">
         <div><IconArrowDownLeft /><span>Total debits<small>As of {asOf}</small></span>
-          <strong>{trialBalance?.totals.debit ?? '—'}<small>{trialBalance?.currency}</small></strong></div>
+          <strong>{trialBalance ? formatMoney(trialBalance.totals.debit) : '—'}<small>{trialBalance?.currency}</small></strong></div>
         <div><IconArrowUpRight /><span>Total credits<small>As of {asOf}</small></span>
-          <strong>{trialBalance?.totals.credit ?? '—'}<small>{trialBalance?.currency}</small></strong></div>
+          <strong>{trialBalance ? formatMoney(trialBalance.totals.credit) : '—'}<small>{trialBalance?.currency}</small></strong></div>
         <div><IconScale /><span>Trial balance<small>As of {asOf}</small></span>
           <strong className={trialBalance?.balanced ? 'positive' : ''}>
             {trialBalance ? trialBalance.balanced ? 'Balanced' : 'Out of balance' : '—'}
@@ -358,8 +359,8 @@ function JournalDetailModal({
               <Table.Tr>
                 <Table.Th>Account</Table.Th>
                 <Table.Th>Description</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Debit</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Credit</Table.Th>
+                <Table.Th className="numeric-cell">Debit</Table.Th>
+                <Table.Th className="numeric-cell">Credit</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -369,8 +370,8 @@ function JournalDetailModal({
                   <Table.Tr key={line.id}>
                     <Table.Td>{account ? `${account.code} · ${account.name}` : line.accountId}</Table.Td>
                     <Table.Td>{line.description ?? ''}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{line.debit === '0.000000' ? '' : line.debit}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{line.credit === '0.000000' ? '' : line.credit}</Table.Td>
+                    <Table.Td className="numeric-cell">{line.debit === '0.000000' ? '' : formatMoney(line.debit)}</Table.Td>
+                    <Table.Td className="numeric-cell">{line.credit === '0.000000' ? '' : formatMoney(line.credit)}</Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -502,9 +503,9 @@ const columnHelper = createColumnHelper<typeof features, TrialBalance['rows'][nu
 const columns = columnHelper.columns([
   columnHelper.accessor('code', { header: 'Code' }),
   columnHelper.accessor('name', { header: 'Account' }),
-  columnHelper.accessor('debit', { header: 'Debit', cell: (cell) => <span className="numeric-cell">{cell.getValue()}</span> }),
-  columnHelper.accessor('credit', { header: 'Credit', cell: (cell) => <span className="numeric-cell">{cell.getValue()}</span> }),
-  columnHelper.accessor('balance', { header: 'Balance', cell: (cell) => <span className="numeric-cell">{cell.getValue()}</span> }),
+  columnHelper.accessor('debit', { header: 'Debit', cell: (cell) => <span className="numeric-cell">{formatMoney(cell.getValue())}</span> }),
+  columnHelper.accessor('credit', { header: 'Credit', cell: (cell) => <span className="numeric-cell">{formatMoney(cell.getValue())}</span> }),
+  columnHelper.accessor('balance', { header: 'Balance', cell: (cell) => <span className="numeric-cell">{formatMoney(cell.getValue())}</span> }),
 ]);
 
 function TrialBalanceTable({ trialBalance }: { trialBalance: TrialBalance }) {
