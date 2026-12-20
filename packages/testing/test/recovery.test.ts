@@ -19,8 +19,13 @@ test('desktop recovery is scoped, audited, expiring and atomic', async () => {
     await expect(issue(ignored)).rejects.toThrow('unexpected delivery');
     let value = '';
     const expiry = await issue(code => { value = code; });
-    expect(expiry.getTime() - Date.now()).toBeGreaterThan(29 * 60000);
-    expect(expiry.getTime() - Date.now()).toBeLessThanOrEqual(30 * 60000);
+    // Compare against the database clock that issued the deadline. Windows and Node
+    // can report different wall times even within one scheduler tick.
+    const deadline = await pool.query(
+      `SELECT setup_until, setup_until - clock_timestamp() BETWEEN interval '29 minutes'
+        AND interval '30 minutes' AS in_window FROM platform.tenant_memberships
+        WHERE tenant_id=$1 AND user_id=$2`, args);
+    expect(deadline.rows[0]).toEqual({ setup_until: expiry, in_window: true });
     const records = await pool.query('SELECT user_id,password_hash,setup_hash FROM platform.tenant_memberships WHERE setup_hash IS NOT NULL');
     expect(records.rows).toEqual([{ user_id: seedIds.admin, password_hash: 'test',
       setup_hash: createHash('sha256').update(value).digest('hex') }]);
