@@ -1,3 +1,4 @@
+export * from './adjustments.js';
 export * from './audit.js';
 export * from './auth.js';
 export * from './inventory.js';
@@ -8,3 +9,4 @@ export * from './problem.js';
 export * from './procurement.js';
 export * from './reporting.js';
 export * from './sales.js';
+export * from './taxes.js';

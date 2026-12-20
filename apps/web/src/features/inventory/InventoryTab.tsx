@@ -65,6 +65,10 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
       queryClient.invalidateQueries({ queryKey: ['inventory-items'] }),
       queryClient.invalidateQueries({ queryKey: ['inventory-balances'] }),
       queryClient.invalidateQueries({ queryKey: ['inventory-entries'] }),
+      queryClient.invalidateQueries({ queryKey: ['profit-and-loss'] }),
+      queryClient.invalidateQueries({ queryKey: ['balance-sheet'] }),
+      queryClient.invalidateQueries({ queryKey: ['journals'] }),
+      queryClient.invalidateQueries({ queryKey: ['trial-balance'] }),
       queryClient.invalidateQueries({ queryKey: ['audit-events'] }),
     ]);
   };
@@ -149,7 +153,10 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
     mutationFn: async (input: CreateStockEntryRequest) => {
       const { data, error } = await api.POST('/inventory/entries', {
         params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
-        body: input,
+        body: {
+          ...input,
+          lines: input.lines.map(({ unitCost, ...line }) => unitCost === undefined ? line : { ...line, unitCost }),
+        },
       });
       if (error) throw error;
       return data;
@@ -203,7 +210,7 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
           <Group justify="space-between">
             <div>
               <Title order={3}>Stock balances</Title>
-              <Text size="sm" c="dimmed">Current on-hand quantity by item and warehouse.</Text>
+              <Text size="sm" c="dimmed">Moving weighted average by item and warehouse, in base currency.</Text>
             </div>
             <Button
               variant="light"
@@ -224,6 +231,8 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
                   <Table.Th>Warehouse</Table.Th>
                   <Table.Th>Unit</Table.Th>
                   <Table.Th style={{ textAlign: 'right' }}>Quantity</Table.Th>
+                  <Table.Th style={{ textAlign: 'right' }}>Average cost</Table.Th>
+                  <Table.Th style={{ textAlign: 'right' }}>Stock value</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -239,6 +248,8 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
                     </Table.Td>
                     <Table.Td>{balance.unit}</Table.Td>
                     <Table.Td className="numeric-cell">{formatDecimal(balance.quantity)}</Table.Td>
+                    <Table.Td className="numeric-cell">{balance.averageCost === null ? 'Pending' : formatDecimal(balance.averageCost)}</Table.Td>
+                    <Table.Td className="numeric-cell">{balance.stockValue === null ? 'Opening required' : formatDecimal(balance.stockValue)}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
@@ -286,6 +297,9 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
                     <Table.Td><EntryTypeBadge type={entry.entryType} /></Table.Td>
                     <Table.Td>
                       <Text size="sm">{entry.description}</Text>
+                      {entry.journalEntryId ? (
+                        <Text size="xs" c="dimmed" title={entry.journalEntryId}>Journal …{entry.journalEntryId.slice(-12)}</Text>
+                      ) : null}
                       {entry.reference ? <Text size="xs" c="dimmed">Ref: {entry.reference}</Text> : null}
                     </Table.Td>
                     <Table.Td>
@@ -296,7 +310,7 @@ export function InventoryTab({ tenantId, role }: { tenantId: string; role: Tenan
                           return (
                             <Text size="xs" key={line.id}>
                               {item ? item.sku : line.itemId.slice(0, 8)} @ {warehouse ? warehouse.code : line.warehouseId.slice(0, 8)}:{' '}
-                              {formatDecimal(line.quantity)} (cost {formatDecimal(line.unitCost)})
+                              {formatDecimal(line.quantity)} (unit cost {formatDecimal(line.unitCost)}{line.lineValue != null ? ', value ' + formatDecimal(line.lineValue) : ''})
                             </Text>
                           );
                         })}
@@ -476,7 +490,7 @@ function StockEntryForm({
         warehouseId: line.warehouseId,
         toWarehouseId: entryType === 'transfer' ? line.toWarehouseId : null,
         quantity: line.quantity.trim(),
-        unitCost: line.unitCost.trim(),
+        ...(entryType === 'receipt' ? { unitCost: line.unitCost.trim() } : {}),
         description: line.description.trim() ? line.description.trim() : null,
       })),
     };
@@ -584,8 +598,10 @@ function StockEntryForm({
               />
               <TextInput
                 label="Unit cost"
+                disabled={entryType !== 'receipt'}
+                placeholder="Weighted average"
                 inputMode="decimal"
-                value={line.unitCost}
+                value={entryType === 'receipt' ? line.unitCost : ''}
                 onChange={(event) => updateLine(index, { unitCost: event.currentTarget.value })}
               />
               <TextInput

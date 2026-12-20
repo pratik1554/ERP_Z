@@ -103,7 +103,10 @@ export class InventoryService {
       const result = await client.query(
         `SELECT sb.item_id, i.sku, i.name AS item_name, i.unit,
                 sb.warehouse_id, w.code AS warehouse_code, w.name AS warehouse_name,
-                sb.quantity::text AS quantity, sb.updated_at
+                sb.quantity::text AS quantity, sb.stock_value::text AS stock_value,
+                CASE WHEN sb.quantity = 0 THEN '0.000000'
+                     ELSE round(sb.stock_value::numeric(60,36) / sb.quantity, 6)::text END AS average_cost,
+                sb.updated_at
          FROM inventory.stock_balances sb
          JOIN inventory.items i
            ON i.tenant_id = sb.tenant_id AND i.id = sb.item_id
@@ -120,6 +123,8 @@ export class InventoryService {
         warehouseCode: row.warehouse_code,
         warehouseName: row.warehouse_name,
         quantity: row.quantity,
+        stockValue: row.stock_value,
+        averageCost: row.average_cost,
         updatedAt: toIsoTimestamp(row.updated_at),
       }));
     });
@@ -128,7 +133,7 @@ export class InventoryService {
   async listEntries(auth: AuthContext, query: StockEntryListQuery) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
-        `SELECT e.id, e.entry_number, e.fiscal_year, e.business_date, e.entry_type,
+        `SELECT e.id, e.journal_entry_id, e.entry_number, e.fiscal_year, e.business_date, e.entry_type,
                 e.description, e.reference, e.created_by, e.created_at,
                 jsonb_agg(jsonb_build_object(
                   'id', l.id,
@@ -136,6 +141,7 @@ export class InventoryService {
                   'itemId', l.item_id,
                   'warehouseId', l.warehouse_id,
                   'quantity', l.quantity::text,
+                  'lineValue', l.line_value::text,
                   'unitCost', l.unit_cost::text,
                   'description', l.description
                 ) ORDER BY l.line_number) AS lines
@@ -149,6 +155,7 @@ export class InventoryService {
       );
       return result.rows.map((row) => stockEntrySchema.parse({
         id: row.id,
+        journalEntryId: row.journal_entry_id,
         entryNumber: Number(row.entry_number),
         fiscalYear: Number(row.fiscal_year),
         businessDate: toIsoDate(row.business_date),
@@ -196,7 +203,7 @@ export class InventoryService {
             warehouse_id: line.warehouseId,
             to_warehouse_id: line.toWarehouseId ?? null,
             quantity: line.quantity,
-            unit_cost: line.unitCost,
+            unit_cost: line.unitCost ?? '0',
             description: line.description ?? null,
           }))),
           correlationId,

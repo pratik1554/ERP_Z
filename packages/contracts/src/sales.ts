@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { taxFields } from './taxes.js';
 import { positiveMoneySchema, unsignedMoneySchema } from './money.js';
 
 const codePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
@@ -133,6 +134,7 @@ export const createShipmentRequestSchema = z
   });
 
 export const shipmentLineSchema = z.object({
+  billableQuantity: unsignedMoneySchema.optional(),
   id: z.uuid(),
   lineNumber: z.number().int().positive(),
   orderLineId: z.uuid(),
@@ -146,6 +148,7 @@ export const shipmentLineSchema = z.object({
 export const shipmentSchema = z.object({
   id: z.uuid(),
   shipmentNumber: z.number().int().positive(),
+  billableTotal: unsignedMoneySchema.optional(),
   fiscalYear: z.number().int(),
   orderId: z.uuid(),
   businessDate: z.iso.date(),
@@ -174,6 +177,7 @@ export const createInvoiceRequestSchema = z
     shipmentId: z.uuid(),
     businessDate: z.iso.date(),
     dueDate: z.iso.date().nullable(),
+    taxCodeId: z.uuid().nullable().optional(),
   })
   .superRefine((invoice, context) => {
     if (invoice.dueDate && invoice.dueDate < invoice.businessDate) {
@@ -186,6 +190,7 @@ export const createInvoiceRequestSchema = z
   });
 
 export const invoiceLineSchema = z.object({
+  ...taxFields,
   id: z.uuid(),
   lineNumber: z.number().int().positive(),
   shipmentLineId: z.uuid(),
@@ -197,6 +202,8 @@ export const invoiceLineSchema = z.object({
 });
 
 export const invoiceSchema = z.object({
+  ...taxFields,
+  subtotalAmount: unsignedMoneySchema.optional(),
   id: z.uuid(),
   invoiceNumber: z.number().int().positive(),
   fiscalYear: z.number().int(),
@@ -209,6 +216,8 @@ export const invoiceSchema = z.object({
   status: invoiceStatusSchema,
   totalAmount: unsignedMoneySchema,
   amountPaid: unsignedMoneySchema,
+  amountAdjusted: unsignedMoneySchema.default('0.000000'),
+  refundDue: unsignedMoneySchema.default('0.000000'),
   amountOutstanding: unsignedMoneySchema,
   journalEntryId: z.uuid(),
   reversalJournalEntryId: z.uuid().nullable(),

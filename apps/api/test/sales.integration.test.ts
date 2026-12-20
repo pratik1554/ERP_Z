@@ -517,6 +517,16 @@ describe('sales', () => {
     expect(entries.filter((entry) => entry.reference?.startsWith('SO-2026-'))).toHaveLength(2);
     const issueEntries = entries.filter((entry) => entry.entryType === 'issue');
     expect(issueEntries).toHaveLength(2);
+    expect(issueEntries.every((entry) => entry.journalEntryId)).toBe(true);
+    expect(issueEntries.flatMap((entry) => entry.lines.map((line) => line.lineValue)).sort())
+      .toEqual(['-44.000000', '-60.000000', '-66.000000']);
+    const costs = await migrationPool.query(
+      `SELECT a.code, sum(l.debit - l.credit)::text AS net
+       FROM finance.journal_lines l JOIN finance.accounts a ON a.id = l.account_id
+       WHERE l.entry_id = ANY($1::uuid[]) GROUP BY a.code ORDER BY a.code`,
+      [issueEntries.map((entry) => entry.journalEntryId)],
+    );
+    expect(costs.rows).toEqual([{ code: '1200', net: '-170.000000' }, { code: '5000', net: '170.000000' }]);
     expect(issueEntries.flatMap((entry) => entry.lines).every((line) => line.quantity.startsWith('-'))).toBe(true);
 
     const shipments = JSON.parse(
@@ -1070,6 +1080,67 @@ describe('sales', () => {
       (await get('/api/v1/audit-events?action=sales.customer_receipt&limit=100', auditorToken)).body,
     ) as AuditEvent[];
     expect(receiptAudit.map((event) => event.action)).toContain('sales.customer_receipt.posted');
+  });
+
+  it('restores original shipment cost and recognizes a refund for a settled sale', async () => {
+    const list = await get('/api/v1/adjustments/sources?side=sales', auditorToken);
+    expect(list.statusCode, list.body).toBe(200);
+    const source = JSON.parse(list.body).find((s: { sourceId: string; lineNumber: number }) =>
+      s.sourceId === shipmentId && s.lineNumber === 1);
+    const body = { kind: 'sales_return', sourceLineId: source.sourceLineId, invoiceId: source.invoiceId,
+      reason: 'Damaged packaging', quantity: '2', amount: null, businessDate: '2026-12-27' };
+    const url = '/api/v1/adjustments';
+    expect((await post(url, auditorToken, body, 'denied')).statusCode).toBe(403);
+    expect((await post(url, otherTenantToken, body, 'elsewhere')).statusCode).toBe(404);
+    const result = await post(url, accountantToken, body, 'sales-return');
+    expect(result.statusCode, result.body).toBe(201);
+    const { document, note } = JSON.parse(result.body);
+    expect(document).toMatchObject({ amount: '25.000000', stockValue: '11.000000' });
+    expect(note).toMatchObject({ kind: 'customer_credit', returnId: document.id, applied: '0.000000', refundDue: '25.000000' });
+    const ledger = await migrationPool.query(
+      `SELECT a.code, (l.debit-l.credit)::text AS net FROM finance.journal_lines l
+       JOIN finance.accounts a ON a.id=l.account_id WHERE l.entry_id=ANY($1::uuid[]) ORDER BY a.code`,
+      [[document.journalEntryId, note.journalEntryId]],
+    );
+    expect(ledger.rows.map((r) => [r.code,r.net])).toEqual([
+      ['1200','11.000000'],['2200','-25.000000'],['4000','25.000000'],['5000','-11.000000'],
+    ]);
+    expect(JSON.parse((await post(url, accountantToken, body, 'sales-return')).body).idempotentReplay).toBe(true);
+    expect((await post(url, accountantToken, { ...body, quantity: '3' }, 'sales-return')).statusCode).toBe(409);
+    const excess = await post(url, accountantToken, { ...body, quantity: '7' }, 'sales-extra');
+    expect(JSON.parse(excess.body).code).toBe('RETURN_EXCEEDS_SOURCE');
+    expect(JSON.parse((await get(url + '?side=sales', auditorToken)).body)).toHaveLength(2);
+    expect(JSON.parse((await get(url + '?side=sales', otherTenantToken)).body)).toEqual([]);
+  });
+
+  it('nets unbilled sales returns and enforces standalone credits on future receipts', async () => {
+    const url = '/api/v1/adjustments';
+    const sources = JSON.parse((await get(url + '/sources?side=sales', auditorToken)).body);
+    const s = sources.find((row: { sourceNumber: number; lineNumber: number }) => row.sourceNumber === 2 && row.lineNumber === 1);
+    const body = { kind: 'sales_return', sourceLineId: s.sourceLineId, invoiceId: null, quantity: '2', amount: null,
+      businessDate: '2026-12-27', reason: 'Unopened goods' };
+    const result = await post(url, accountantToken, body, 'before-billing');
+    expect(result.statusCode, result.body).toBe(201);
+    expect(JSON.parse(result.body).note).toBeNull();
+    const billed = await post('/api/v1/sales/invoices', accountantToken,
+      { shipmentId: s.sourceId, businessDate: '2026-12-28', dueDate: null }, 'bill-net');
+    expect(billed.statusCode, billed.body).toBe(201);
+    const invoice = JSON.parse(billed.body).invoice;
+    expect(invoice.totalAmount).toBe('175.000000');
+    const credit = { ...body, kind: 'customer_credit', invoiceId: invoice.id,
+      businessDate: '2026-12-29', quantity: null, amount: '20' };
+    const posted = await post(url, accountantToken, credit, 'allowance');
+    expect(posted.statusCode, posted.body).toBe(201);
+    expect(JSON.parse(posted.body).document).toMatchObject({ applied: '20.000000', stockEntryId: null });
+    const updated = JSON.parse((await get('/api/v1/sales/invoices/' + invoice.id, auditorToken)).body);
+    expect(updated).toMatchObject({ amountOutstanding: '155.000000', amountAdjusted: '20.000000' });
+    const rejected = await post('/api/v1/sales/customer-receipts', accountantToken, {
+      invoiceId: invoice.id, businessDate: '2026-12-30', amount: '156', accountId: seedIds.cashA, reference: null,
+    }, 'too-much');
+    expect(JSON.parse(rejected.body).code).toBe('RECEIPT_OVERPAYMENT');
+    const reversal = await post('/api/v1/sales/invoices/' + invoice.id + '/cancel', accountantToken,
+      { businessDate: '2026-12-30', reason: 'Cannot cancel' });
+    expect(JSON.parse(reversal.body).code).toBe('INVOICE_HAS_ADJUSTMENTS');
   });
 
   it('writes atomic audit and outbox events and publishes them through the worker role', async () => {

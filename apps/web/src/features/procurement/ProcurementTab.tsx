@@ -1,3 +1,4 @@
+import { Payables } from './Payables';
 import { useState } from 'react';
 import {
   Alert,
@@ -65,9 +66,15 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
       queryClient.invalidateQueries({ queryKey: ['procurement-suppliers'] }),
       queryClient.invalidateQueries({ queryKey: ['procurement-orders'] }),
       queryClient.invalidateQueries({ queryKey: ['procurement-receipts'] }),
+      queryClient.invalidateQueries({ queryKey: ['ap-unbilled'] }),
       queryClient.invalidateQueries({ queryKey: ['inventory-balances'] }),
       queryClient.invalidateQueries({ queryKey: ['inventory-entries'] }),
+      queryClient.invalidateQueries({ queryKey: ['profit-and-loss'] }),
+      queryClient.invalidateQueries({ queryKey: ['balance-sheet'] }),
+      queryClient.invalidateQueries({ queryKey: ['journals'] }),
+      queryClient.invalidateQueries({ queryKey: ['trial-balance'] }),
       queryClient.invalidateQueries({ queryKey: ['audit-events'] }),
+      queryClient.invalidateQueries({ queryKey: ['adjustment-sources'] }),
     ]);
   };
 
@@ -476,6 +483,8 @@ export function ProcurementTab({ tenantId, role }: { tenantId: string; role: Ten
           )}
         </Card>
       </div>
+
+      <Payables key={tenantId} tenantId={tenantId} suppliers={suppliers} canWrite={canWrite} />
 
       <ReceiveOrderModal
         key={receiveTarget?.id ?? 'receive-closed'}

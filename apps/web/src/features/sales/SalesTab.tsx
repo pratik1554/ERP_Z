@@ -38,6 +38,7 @@ import {
   type TenantRole,
   type Warehouse,
 } from '@erp/contracts';
+import { TaxPicker } from '../taxes/TaxPicker';
 import { api, errorMessage } from '../../api/client';
 
 function formatDecimal(value: string): string {
@@ -76,13 +77,17 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
       queryClient.invalidateQueries({ queryKey: ['sales-orders'] }),
       queryClient.invalidateQueries({ queryKey: ['sales-shipments'] }),
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] }),
+      queryClient.invalidateQueries({ queryKey: ['tax-report'] }),
       queryClient.invalidateQueries({ queryKey: ['sales-customer-receipts'] }),
       queryClient.invalidateQueries({ queryKey: ['sales-ar-aging'] }),
       queryClient.invalidateQueries({ queryKey: ['trial-balance'] }),
       queryClient.invalidateQueries({ queryKey: ['journals'] }),
       queryClient.invalidateQueries({ queryKey: ['inventory-balances'] }),
       queryClient.invalidateQueries({ queryKey: ['inventory-entries'] }),
+      queryClient.invalidateQueries({ queryKey: ['profit-and-loss'] }),
+      queryClient.invalidateQueries({ queryKey: ['balance-sheet'] }),
       queryClient.invalidateQueries({ queryKey: ['audit-events'] }),
+      queryClient.invalidateQueries({ queryKey: ['adjustment-sources'] }),
     ]);
   };
 
@@ -292,7 +297,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
     mutationFn: async (input: CreateInvoiceRequest) => {
       const { data, error } = await api.POST('/sales/invoices', {
         params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
-        body: input,
+        body: { ...input, taxCodeId: input.taxCodeId ?? null },
       });
       if (error) throw error;
       return data;
@@ -659,9 +664,15 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                         {invoice.status}
                       </Badge>
                     </Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(invoice.totalAmount)} {invoice.currency}</Table.Td>
+                    <Table.Td className="numeric-cell">{formatDecimal(invoice.totalAmount)} {invoice.currency}
+                      {invoice.taxCode && <Text size="xs" c="dimmed">{invoice.taxCode} {invoice.taxRate}% · Tax {formatDecimal(invoice.taxAmount)}</Text>}
+                    </Table.Td>
                     <Table.Td className="numeric-cell">{formatDecimal(invoice.amountPaid)}</Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(invoice.amountOutstanding)}</Table.Td>
+                    <Table.Td className="numeric-cell">
+                      {formatDecimal(invoice.amountOutstanding)}
+                      {isPositiveDecimal(invoice.amountAdjusted) && <Text size="xs">Credited {formatDecimal(invoice.amountAdjusted)}</Text>}
+                      {isPositiveDecimal(invoice.refundDue) && <Text size="xs" c="orange">Refund due {formatDecimal(invoice.refundDue)}</Text>}
+                    </Table.Td>
                     {canWrite ? (
                       <Table.Td>
                         <Group gap="xs">
@@ -675,7 +686,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                               Record receipt
                             </Button>
                           ) : null}
-                          {invoice.status === 'posted' && !isPositiveDecimal(invoice.amountPaid) ? (
+                          {invoice.status === 'posted' && !isPositiveDecimal(invoice.amountPaid) && !isPositiveDecimal(invoice.amountAdjusted) ? (
                             <Button
                               size="compact-xs"
                               variant="subtle"
@@ -733,8 +744,8 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
           <>
             <Divider my="sm" />
             <div className="workspace-grid">
-              <CreateInvoiceForm
-                shipments={shipments.filter((shipment) => !invoicedShipmentIds.has(shipment.id))}
+              <CreateInvoiceForm tenantId={tenantId} key={tenantId}
+                shipments={shipments.filter((shipment) => !invoicedShipmentIds.has(shipment.id) && isPositiveDecimal(shipment.billableTotal ?? '0'))}
                 pending={createInvoiceMutation.isPending}
                 onSubmit={async (input) => {
                   await createInvoiceMutation.mutateAsync(input);
@@ -745,7 +756,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                 invoices={invoices.filter(
                   (invoice) => invoice.status === 'posted' && isPositiveDecimal(invoice.amountOutstanding),
                 )}
-                accounts={accounts.filter((account) => account.isActive && account.type === 'asset')}
+                accounts={accounts.filter((account) => account.isActive && account.type === 'asset' && !['1150', '1200', '1300'].includes(account.code))}
                 initialInvoiceId={receiptInvoiceId}
                 pending={createReceiptMutation.isPending}
                 onSubmit={async (input) => {
@@ -1221,7 +1232,7 @@ function ShipOrderModal({
           </div>
           <Text size="xs" c="dimmed">
             Keep quantities blank for lines that are not part of this shipment. Selecting a warehouse for an item-linked line
-            issues stock through the Inventory contract in the same transaction. Sales invoicing and COGS valuation are separate.
+            issues stock at the warehouse’s weighted-average cost and posts COGS immediately. Invoicing records revenue separately.
           </Text>
           <Table withTableBorder striped>
             <Table.Thead>
@@ -1345,14 +1356,16 @@ function CancelOrderModal({
 }
 
 function CreateInvoiceForm({
-  shipments,
+  tenantId, shipments,
   pending,
   onSubmit,
 }: {
+  tenantId: string;
   shipments: Shipment[];
   pending: boolean;
   onSubmit: (input: CreateInvoiceRequest) => Promise<void>;
 }) {
+  const [taxCodeId,setTaxCodeId] = useState<string|null>(null);
   const [shipmentId, setShipmentId] = useState('');
   const [businessDate, setBusinessDate] = useState('2026-12-17');
   const [dueDate, setDueDate] = useState('');
@@ -1360,7 +1373,7 @@ function CreateInvoiceForm({
 
   const shipmentOptions = shipments.map((shipment) => ({
     value: shipment.id,
-    label: `${shipment.fiscalYear}-${shipment.shipmentNumber} — ${shipment.businessDate}`,
+    label: `${shipment.fiscalYear}-${shipment.shipmentNumber} — ${shipment.businessDate} · ${formatDecimal(shipment.billableTotal ?? "0")} net`,
   }));
 
   const submit = async () => {
@@ -1373,6 +1386,7 @@ function CreateInvoiceForm({
       shipmentId,
       businessDate,
       dueDate: dueDate.trim() ? dueDate : null,
+      taxCodeId,
     });
     if (!parsed.success) {
       setFormError(parsed.error.issues[0]?.message ?? 'Invoice is invalid');
@@ -1381,6 +1395,7 @@ function CreateInvoiceForm({
     try {
       await onSubmit(parsed.data);
       setShipmentId('');
+      setTaxCodeId(null);
       setDueDate('');
     } catch {
       // Notification already shown by the mutation.
@@ -1413,6 +1428,10 @@ function CreateInvoiceForm({
           onChange={(event) => setDueDate(event.currentTarget.value)}
         />
       </div>
+      <TaxPicker tenantId={tenantId} date={businessDate} value={taxCodeId} onChange={setTaxCodeId}
+        lines={(shipments.find(s => s.id === shipmentId)?.lines ?? []).map(l => ({
+          quantity: l.billableQuantity ?? l.quantity, price: l.unitPrice,
+        }))} />
       {shipments.length === 0 ? <Alert color="yellow">All shipments are already invoiced.</Alert> : null}
       {formError ? <Alert color="red">{formError}</Alert> : null}
       <div className="button-row">

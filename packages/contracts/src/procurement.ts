@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { taxFields } from './taxes.js';
 import { positiveMoneySchema, unsignedMoneySchema } from './money.js';
 
 const codePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
@@ -146,6 +147,8 @@ export const goodsReceiptLineSchema = z.object({
 export const goodsReceiptSchema = z.object({
   id: z.uuid(),
   receiptNumber: z.number().int().positive(),
+  supplierId: z.uuid().optional(),
+  receiptTotal: unsignedMoneySchema.optional(),
   fiscalYear: z.number().int(),
   orderId: z.uuid(),
   businessDate: z.iso.date(),
@@ -164,6 +167,8 @@ export const postGoodsReceiptResponseSchema = z.object({
 });
 
 export const goodsReceiptListQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).max(2147483647).optional(),
+  unbilled: z.enum(['yes', 'no']).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
@@ -179,3 +184,147 @@ export type CreateGoodsReceiptRequest = z.infer<typeof createGoodsReceiptRequest
 export type GoodsReceipt = z.infer<typeof goodsReceiptSchema>;
 export type PostGoodsReceiptResponse = z.infer<typeof postGoodsReceiptResponseSchema>;
 export type GoodsReceiptListQuery = z.infer<typeof goodsReceiptListQuerySchema>;
+
+export const supplierInvoiceStatusSchema = z.enum(['posted', 'cancelled']);
+
+export const createSupplierInvoiceRequestSchema = z
+  .object({
+    receiptId: z.uuid(),
+    supplierReference: z.string().trim().min(1).max(100),
+    businessDate: z.iso.date(),
+    dueDate: z.iso.date().nullable(),
+    taxCodeId: z.uuid().nullable().optional(),
+  })
+  .superRefine((invoice, context) => {
+    if (invoice.dueDate && invoice.dueDate < invoice.businessDate) {
+      context.addIssue({
+        code: 'custom',
+        path: ['dueDate'],
+        message: 'Due date must not be before the invoice date',
+      });
+    }
+  });
+
+export const supplierInvoiceLineSchema = z.object({
+  ...taxFields,
+  id: z.uuid(),
+  lineNumber: z.number().int().positive(),
+  receiptLineId: z.uuid(),
+  itemId: z.uuid().nullable(),
+  description: z.string(),
+  quantity: unsignedMoneySchema,
+  unitCost: unsignedMoneySchema,
+  lineTotal: unsignedMoneySchema,
+});
+
+export const supplierInvoiceSchema = z.object({
+  ...taxFields,
+  subtotalAmount: unsignedMoneySchema.optional(),
+  id: z.uuid(),
+  invoiceNumber: z.number().int().positive(),
+  fiscalYear: z.number().int(),
+  receiptId: z.uuid(),
+  supplierReference: z.string(),
+  purchaseOrderId: z.uuid(),
+  supplierId: z.uuid(),
+  businessDate: z.iso.date(),
+  dueDate: z.iso.date(),
+  currency: z.string().length(3),
+  status: supplierInvoiceStatusSchema,
+  totalAmount: unsignedMoneySchema,
+  amountPaid: unsignedMoneySchema,
+  amountAdjusted: unsignedMoneySchema.default('0.000000'),
+  refundDue: unsignedMoneySchema.default('0.000000'),
+  amountOutstanding: unsignedMoneySchema,
+  journalEntryId: z.uuid(),
+  reversalJournalEntryId: z.uuid().nullable(),
+  createdBy: z.uuid(),
+  createdAt: z.iso.datetime(),
+  cancelledBy: z.uuid().nullable(),
+  cancelledAt: z.iso.datetime().nullable(),
+  cancelReason: z.string().nullable(),
+  lines: z.array(supplierInvoiceLineSchema).min(1),
+});
+
+export const postSupplierInvoiceResponseSchema = z.object({
+  invoice: supplierInvoiceSchema,
+  auditEventId: z.uuid(),
+  outboxEventId: z.uuid(),
+  idempotentReplay: z.boolean(),
+});
+
+export const cancelSupplierInvoiceRequestSchema = z.object({
+  businessDate: z.iso.date(),
+  reason: z.string().trim().min(3).max(500),
+});
+
+export const supplierInvoiceListQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).max(2147483647).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export const createSupplierPaymentRequestSchema = z.object({
+  invoiceId: z.uuid(),
+  businessDate: z.iso.date(),
+  accountId: z.uuid(),
+  amount: positiveMoneySchema,
+  reference: z.string().trim().max(100).nullable(),
+});
+
+export const supplierPaymentSchema = z.object({
+  id: z.uuid(),
+  paymentNumber: z.number().int().positive(),
+  supplierReference: z.string(),
+  fiscalYear: z.number().int(),
+  invoiceId: z.uuid(),
+  supplierId: z.uuid(),
+  businessDate: z.iso.date(),
+  accountId: z.uuid(),
+  amount: unsignedMoneySchema,
+  reference: z.string().nullable(),
+  journalEntryId: z.uuid(),
+  createdBy: z.uuid(),
+  createdAt: z.iso.datetime(),
+});
+
+export const postSupplierPaymentResponseSchema = z.object({
+  payment: supplierPaymentSchema,
+  invoiceOutstandingAmount: unsignedMoneySchema,
+  auditEventId: z.uuid(),
+  outboxEventId: z.uuid(),
+  idempotentReplay: z.boolean(),
+});
+
+export const supplierPaymentListQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).max(2147483647).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export const apAgingQuerySchema = z.object({
+  asOf: z.iso.date(),
+});
+
+export const supplierApAgingSchema = z.object({
+  supplierId: z.uuid(),
+  supplierCode: z.string(),
+  supplierName: z.string(),
+  currentAmount: unsignedMoneySchema,
+  days1to30Amount: unsignedMoneySchema,
+  days31to60Amount: unsignedMoneySchema,
+  days61to90Amount: unsignedMoneySchema,
+  over90Amount: unsignedMoneySchema,
+  totalOutstanding: unsignedMoneySchema,
+});
+
+export type SupplierInvoiceStatus = z.infer<typeof supplierInvoiceStatusSchema>;
+export type CreateSupplierInvoiceRequest = z.infer<typeof createSupplierInvoiceRequestSchema>;
+export type SupplierInvoice = z.infer<typeof supplierInvoiceSchema>;
+export type PostSupplierInvoiceResponse = z.infer<typeof postSupplierInvoiceResponseSchema>;
+export type CancelSupplierInvoiceRequest = z.infer<typeof cancelSupplierInvoiceRequestSchema>;
+export type SupplierInvoiceListQuery = z.infer<typeof supplierInvoiceListQuerySchema>;
+export type CreateSupplierPaymentRequest = z.infer<typeof createSupplierPaymentRequestSchema>;
+export type SupplierPayment = z.infer<typeof supplierPaymentSchema>;
+export type PostSupplierPaymentResponse = z.infer<typeof postSupplierPaymentResponseSchema>;
+export type SupplierPaymentListQuery = z.infer<typeof supplierPaymentListQuerySchema>;
+export type ApAgingQuery = z.infer<typeof apAgingQuerySchema>;
+export type SupplierApAging = z.infer<typeof supplierApAgingSchema>;

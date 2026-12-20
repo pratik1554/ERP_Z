@@ -18,6 +18,23 @@ import {
   createPurchaseOrderRequestSchema,
   createSupplierRequestSchema,
   goodsReceiptListQuerySchema,
+  apAgingQuerySchema,
+  cancelSupplierInvoiceRequestSchema,
+  createSupplierPaymentRequestSchema,
+  createSupplierInvoiceRequestSchema,
+  supplierApAgingSchema,
+  supplierPaymentListQuerySchema,
+  supplierPaymentSchema,
+  supplierInvoiceListQuerySchema,
+  supplierInvoiceSchema,
+  postSupplierPaymentResponseSchema,
+  postSupplierInvoiceResponseSchema,
+  type ApAgingQuery,
+  type CancelSupplierInvoiceRequest,
+  type CreateSupplierPaymentRequest,
+  type CreateSupplierInvoiceRequest,
+  type SupplierPaymentListQuery,
+  type SupplierInvoiceListQuery,
   goodsReceiptSchema,
   postGoodsReceiptResponseSchema,
   postPurchaseOrderResponseSchema,
@@ -49,6 +66,18 @@ class PurchaseOrderDto extends createZodDto(purchaseOrderSchema) {}
 class GoodsReceiptDto extends createZodDto(goodsReceiptSchema) {}
 class PostPurchaseOrderResponseDto extends createZodDto(postPurchaseOrderResponseSchema) {}
 class PostGoodsReceiptResponseDto extends createZodDto(postGoodsReceiptResponseSchema) {}
+
+class CreateSupplierInvoiceRequestDto extends createZodDto(createSupplierInvoiceRequestSchema) {}
+class CancelSupplierInvoiceRequestDto extends createZodDto(cancelSupplierInvoiceRequestSchema) {}
+class CreateSupplierPaymentRequestDto extends createZodDto(createSupplierPaymentRequestSchema) {}
+class SupplierInvoiceListQueryDto extends createZodDto(supplierInvoiceListQuerySchema) {}
+class SupplierPaymentListQueryDto extends createZodDto(supplierPaymentListQuerySchema) {}
+class ApAgingQueryDto extends createZodDto(apAgingQuerySchema) {}
+class SupplierInvoiceDto extends createZodDto(supplierInvoiceSchema) {}
+class SupplierPaymentDto extends createZodDto(supplierPaymentSchema) {}
+class SupplierApAgingDto extends createZodDto(supplierApAgingSchema) {}
+class PostSupplierInvoiceResponseDto extends createZodDto(postSupplierInvoiceResponseSchema) {}
+class PostSupplierPaymentResponseDto extends createZodDto(postSupplierPaymentResponseSchema) {}
 
 @ApiTags('procurement')
 @ApiBearerAuth()
@@ -183,5 +212,103 @@ export class ProcurementController {
     @Query() query: GoodsReceiptListQueryDto,
   ) {
     return this.procurement.listGoodsReceipts(auth, query as GoodsReceiptListQuery);
+  }
+
+  @Get('invoices')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: [SupplierInvoiceDto] })
+  invoices(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: SupplierInvoiceListQueryDto,
+  ) {
+    return this.procurement.listInvoices(auth, query as SupplierInvoiceListQuery);
+  }
+
+  @Get('invoices/:id')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: SupplierInvoiceDto })
+  async invoice(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: PurchaseOrderParamsDto,
+  ) {
+    const invoice = await this.procurement.getInvoice(auth, params.id);
+    if (!invoice) {
+      throw new DomainError(404, 'INVOICE_NOT_FOUND', 'Invoice not found');
+    }
+    return invoice;
+  }
+
+  @Post('invoices')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Roles('tenant_admin', 'accountant')
+  @ZodResponse({ status: 201, type: PostSupplierInvoiceResponseDto })
+  createInvoice(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: CreateSupplierInvoiceRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.procurement.createInvoice(
+      auth,
+      body as CreateSupplierInvoiceRequest,
+      idempotencyKey,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Post('invoices/:id/cancel')
+  @HttpCode(200)
+  @Roles('tenant_admin', 'accountant')
+  @ZodResponse({ status: 200, type: SupplierInvoiceDto })
+  cancelInvoice(
+    @CurrentAuth() auth: AuthContext,
+    @Param() params: PurchaseOrderParamsDto,
+    @Body() body: CancelSupplierInvoiceRequestDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.procurement.cancelInvoice(
+      auth,
+      params.id,
+      body as CancelSupplierInvoiceRequest,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Post('supplier-payments')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @Roles('tenant_admin', 'accountant')
+  @ZodResponse({ status: 201, type: PostSupplierPaymentResponseDto })
+  createSupplierPayment(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: CreateSupplierPaymentRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.procurement.createSupplierPayment(
+      auth,
+      body as CreateSupplierPaymentRequest,
+      idempotencyKey,
+      request.correlationId ?? newId(),
+    );
+  }
+
+  @Get('supplier-payments')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: [SupplierPaymentDto] })
+  supplierPayments(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: SupplierPaymentListQueryDto,
+  ) {
+    return this.procurement.listSupplierPayments(auth, query as SupplierPaymentListQuery);
+  }
+
+  @Get('ap-aging')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: [SupplierApAgingDto] })
+  apAging(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: ApAgingQueryDto,
+  ) {
+    return this.procurement.getApAging(auth, query as ApAgingQuery);
   }
 }

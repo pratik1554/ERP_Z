@@ -9,6 +9,8 @@ import { ReportsTab } from '../features/reports/ReportsTab';
 import { PeriodsTab } from '../features/periods/PeriodsTab';
 import { InventoryTab } from '../features/inventory/InventoryTab';
 import { ProcurementTab } from '../features/procurement/ProcurementTab';
+import { TaxesTab } from '../features/taxes/TaxesTab';
+import { ReturnsTab } from '../features/returns/ReturnsTab';
 import { SalesTab } from '../features/sales/SalesTab';
 import { AuditTab } from '../features/audit/AuditTab';
 import { UsersTab } from '../features/identity/UsersTab';
@@ -61,6 +63,8 @@ export function WorkspacePage() {
           <Tabs.Tab value="inventory" leftSection={<IconPackages size={16} />}>Inventory</Tabs.Tab>
           <Tabs.Tab value="procurement" leftSection={<IconShoppingCart size={16} />}>Procurement</Tabs.Tab>
           <Tabs.Tab value="sales" leftSection={<IconReceipt2 size={16} />}>Sales</Tabs.Tab>
+          <Tabs.Tab value="taxes">Taxes</Tabs.Tab>
+          <Tabs.Tab value="returns">Returns &amp; notes</Tabs.Tab>
           {canAudit && <Tabs.Tab value="audit" leftSection={<IconShieldLock size={16} />}>Audit</Tabs.Tab>}
           {role === 'tenant_admin' && <Tabs.Tab value="users" leftSection={<IconUsers size={16} />}>Users & permissions</Tabs.Tab>}
         </Tabs.List>
@@ -70,6 +74,8 @@ export function WorkspacePage() {
         <Tabs.Panel value="inventory" pt="md"><InventoryTab tenantId={tenantId} role={role} /></Tabs.Panel>
         <Tabs.Panel value="procurement" pt="md"><ProcurementTab tenantId={tenantId} role={role} /></Tabs.Panel>
         <Tabs.Panel value="sales" pt="md"><SalesTab tenantId={tenantId} role={role} /></Tabs.Panel>
+        <Tabs.Panel value="taxes" pt="md"><TaxesTab key={tenantId} tenantId={tenantId} role={role} /></Tabs.Panel>
+        <Tabs.Panel value="returns" pt="md"><ReturnsTab key={tenantId} tenantId={tenantId} role={role} /></Tabs.Panel>
         {canAudit && <Tabs.Panel value="audit" pt="md"><AuditTab tenantId={tenantId} role={role} /></Tabs.Panel>}
         {role === 'tenant_admin' && <Tabs.Panel value="users" pt="md"><UsersTab session={session} /></Tabs.Panel>}
       </Tabs>

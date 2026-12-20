@@ -14,12 +14,15 @@ pnpm audit --prod --audit-level=high
 
 Results verified on 2026-12-20 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 18.7:
 
-- Dependency boundaries: no violations (150 modules, 116 dependencies).
+- Dependency boundaries: no violations (167 modules, 140 dependencies).
 - Unit tests: 5 passing money/request-hash tests.
-- API integration tests: 39 passing on real PostgreSQL 18.7, including a local OpenID Connect issuer with RSA-signed tokens, 17 Inventory/Procurement/Sales tests, and concurrent write-path tests.
+- API integration tests: 57 passing on real PostgreSQL 18.7, including a local OpenID Connect issuer with RSA-signed tokens, 27 Inventory/Procurement/Sales tests, and concurrent write-path tests.
+- Seven of the API tests cover tax scheduling, access controls, invoice and note postings, reconciliation, retries, concurrent requests and rollback. Three web tests cover tax previews and workspace rendering.
 - Archive adapter: one test using simulated AWS clients and local RSA signatures. No live cloud account was used.
-- Migration integration test: all eight migrations roll down and back up, including identity, inventory, procurement, sales, write-path hardening, and sales invoicing schemas.
-- Desktop upgrade: backup taken before migration. Verified readiness and rejection of the demo-token endpoint. Tested user creation, activation and auditor access on an isolated database with the compiled web application.
+- Migration integration test: all twelve migrations roll down and back up, including identity, inventory, procurement, sales, write-path hardening, sales invoicing, inventory valuation, supplier payables, returns and tax schemas.
+- Desktop migration 006 to 012 on 2026-12-20. Verified the offline backup with SHA-256 and ran recovery and all six pending migrations on a restored copy before upgrading the desktop. Existing journal, audit, stock entry and goods receipt counts were preserved. Readiness returned HTTP 200 and the desktop sign-in page loaded.
+- Browser verification on an isolated instance using the same compiled client. Checked inventory, payables, sales and returns screens. An administrator saved a rate and selected it on a sales invoice. An auditor could view the saved schedule without the add button. No browser warnings or errors were observed.
+- Earlier desktop upgrade: backup taken before migration. Verified readiness and rejection of the demo-token endpoint. Tested user creation, activation and auditor access on an isolated database with the compiled web application.
 - Browser smoke test: sign-in as accountant and admin, journal posting, journal detail inspection, journal register, trial balance, profit and loss, balance sheet, period create/close/reopen, checkpoint creation and inspection, filtered audit events, and integrity verification. No console errors or warnings.
 - OpenAPI 3.1 document and browser client types are generated during the build.
 - Web build: cache-friendly vendor chunks, all below 500 kB.
@@ -49,8 +52,11 @@ Results verified on 2026-12-20 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 1
 - Signed evidence export, offline verification, detection of altered exports and wrong public keys.
 - Archive retention, idempotent publication, rollback detection, and signature failure handling against simulated AWS clients.
 - Immutable stock receipts, issues and transfers with exact balances and insufficient-stock rejection.
+- Weighted-average valuation, rounding at depletion, journal replay, transfer value conservation, missing-account rollback and one-time audited opening balances.
+- Pre-invoice and billed returns, original shipment cost restoration, simultaneous return limits, supplier debit and customer credit notes, refund accounts, settlement limits, historical balances and rollback when a required account is inactive.
+- Supplier invoice matching to 2100, non-stock expense allocation, duplicate references, payment races, historical aging and reversal of unpaid invoices.
 - Purchase-order approval/cancellation, partial goods receipts, over-receipt rejection and atomic stock integration.
-- Sales-order approval/cancellation, partial shipments, over-shipment rejection and atomic quantity-only stock integration.
+- Sales-order approval/cancellation, partial shipments, over-shipment rejection and atomic stock and COGS posting.
 - Business-module idempotent replay, concurrent duplicate submission, request-hash conflicts, RLS isolation, role checks, append-only permissions, and worker outbox publication.
 - Posting functions convert the JSON line array into typed rows once and build each audit snapshot once per transaction.
 - Audit events and checkpoints reject update, delete and truncate, including for the database owner.
@@ -78,5 +84,5 @@ These are lower bounds: a single tenant serializes on the per-tenant audit strea
 - Browser E2E and accessibility automation.
 - Load, restore, and tenant-level recovery drills.
 - Full administrative/security audit coverage.
-- COGS/inventory valuation, returns, credit notes, taxes, supplier invoices and payments, statutory, and migration slices.
+- Jurisdiction-specific tax filing, statutory reporting and data migration.
 - Browser E2E coverage for the new Inventory, Procurement, and Sales workspaces.

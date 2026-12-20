@@ -13,6 +13,8 @@ import {
 } from '@erp/platform';
 import { LoggerModule } from 'nestjs-pino';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
+import { AdjustmentsController, AdjustmentsService } from './adjustments.js';
+import { TaxesController, TaxesService } from './taxes.js';
 import { DatabaseModule } from './database.module.js';
 
 @Module({
@@ -38,7 +40,10 @@ import { DatabaseModule } from './database.module.js';
     ProcurementModule,
     SalesModule,
   ],
+  controllers: [AdjustmentsController, TaxesController],
   providers: [
+    AdjustmentsService,
+    TaxesService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

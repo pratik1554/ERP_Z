@@ -23,9 +23,12 @@ A runnable vertical slice of the ERP baseline: NestJS/Fastify, PostgreSQL 18.7, 
 - Trial balance from posted journal lines.
 - OpenAPI 3.1 generated from Zod DTOs and a generated browser client.
 - Real-PostgreSQL integration tests, including cross-tenant denial, period controls, statement math, checkpoint tamper detection, and append-only enforcement.
-- Inventory warehouses/items, immutable stock receipts/issues/transfers, balances, and insufficient-stock protection.
+- Inventory warehouses/items, immutable movements, moving weighted-average costs and automatic inventory journals. See [valuation and opening balances](docs/inventory-valuation.md).
 - Procurement suppliers, purchase-order approval/cancellation, partial goods receipts, over-receipt protection, and atomic stock receipts.
-- Sales customers, sales-order approval/cancellation, partial shipments, over-shipment protection, and atomic quantity-only stock issues.
+- [Tax management](docs/tax-management.md) with effective rates, invoice postings and ledger reconciliation.
+- [Returns and notes](docs/returns-and-notes.md) for purchases and sales, including linked supplier debits, customer credits and refund balances.
+- [Supplier invoicing and payables](docs/supplier-payables.md) with automatic clearing of 2100, supplier payments and historical aging.
+- Sales customers, sales-order approval/cancellation, partial shipments, over-shipment protection, and automatic stock issues with COGS posted at shipment.
 - Sales invoicing from shipments with receivable/revenue journal posting in the same transaction, partial customer receipts against invoices with overpayment protection, invoice cancellation by reversing journal, and AR aging by customer.
 - Write-path hardening: posting functions convert line input to typed rows once and build each audit snapshot once; audit events and checkpoints reject update, delete and truncate; application sessions time out on lock waits and return a retryable error.
 
@@ -35,7 +38,7 @@ This is a vertical control slice, not a production ERP. The following controls a
 
 - A real identity provider registration and external archive credentials, retention policy and live verification are deployment-specific. See [Identity and audit operations](docs/identity-audit.md).
 - Full audit coverage for every administrative, security, migration, and read/export action.
-- COGS/inventory valuation, returns, credit notes, taxes, supplier invoices and payments, statutory integrations, migration tooling, and production close.
+- Jurisdiction-specific tax filing, statutory integrations, migration tooling, and production close.
 - pg-boss adoption; the current worker uses the outbox functions directly.
 - Infrastructure deployment, PITR restore drills, and load testing on production-sized hardware. `pnpm load` measures this machine only.
 - Playwright browser tests and accessibility automation.
@@ -51,7 +54,7 @@ modules/
   platform/            Authentication, roles, audit queries, checkpoints, correlation, errors
   finance/             Journal posting, reversal, accounts, periods, statements
   inventory/           Warehouses, items, stock ledger, and balances
-  procurement/         Suppliers, purchase orders, and goods receipts
+  procurement/         Suppliers, orders, receipts, invoices, payments and AP aging
   sales/               Customers, sales orders, and shipments
 packages/
   contracts/           Zod API contracts and shared types

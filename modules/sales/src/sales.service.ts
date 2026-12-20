@@ -236,6 +236,7 @@ export class SalesService {
       const result = await client.query(
         `SELECT s.id, s.shipment_number, s.fiscal_year, s.order_id, s.business_date,
                 s.notes, s.created_by, s.created_at,
+                sum(round(net.quantity*net.unit_price,6))::text AS billable_total,
                 jsonb_agg(jsonb_build_object(
                   'id', l.id,
                   'lineNumber', l.line_number,
@@ -244,11 +245,13 @@ export class SalesService {
                   'description', l.description,
                   'quantity', l.quantity::text,
                   'unitPrice', l.unit_price::text,
+                  'billableQuantity', net.quantity::text,
                   'warehouseId', l.warehouse_id
                 ) ORDER BY l.line_number) AS lines
          FROM sales.shipments s
          JOIN sales.shipment_lines l
            ON l.tenant_id = s.tenant_id AND l.shipment_id = s.id
+         JOIN adjustments.net_shipments net ON net.tenant_id=l.tenant_id AND net.id=l.id
          GROUP BY s.id
          ORDER BY s.business_date DESC, s.fiscal_year DESC, s.shipment_number DESC
          LIMIT $1`,
@@ -257,6 +260,7 @@ export class SalesService {
       return result.rows.map((row) => shipmentSchema.parse({
         id: row.id,
         shipmentNumber: Number(row.shipment_number),
+        billableTotal: row.billable_total,
         fiscalYear: Number(row.fiscal_year),
         orderId: row.order_id,
         businessDate: toIsoDate(row.business_date),
@@ -302,7 +306,7 @@ export class SalesService {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
         `SELECT sales.post_invoice(
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
         ) AS response`,
         [
           createId(),
@@ -322,6 +326,7 @@ export class SalesService {
           input.dueDate ?? null,
           correlationId,
           createId(),
+          input.taxCodeId ?? null,
         ],
       );
       return postInvoiceResponseSchema.parse(result.rows[0]?.response);
@@ -408,9 +413,12 @@ export class SalesService {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
         `WITH paid AS (
-           SELECT tenant_id, invoice_id, sum(amount) AS amount
-           FROM sales.customer_receipts
-           GROUP BY tenant_id, invoice_id
+           SELECT tenant_id, invoice_id, sum(amount) AS amount FROM (
+             SELECT tenant_id, invoice_id, amount FROM sales.customer_receipts WHERE business_date <= $1::date
+             UNION ALL
+             SELECT tenant_id, invoice_id, applied FROM adjustments.documents
+             WHERE kind = 'customer_credit' AND business_date <= $1::date
+           ) settlements GROUP BY tenant_id, invoice_id
          ), outstanding AS (
            SELECT i.customer_id,
                   i.due_date,
@@ -418,7 +426,8 @@ export class SalesService {
            FROM sales.invoices i
            LEFT JOIN paid p
              ON p.tenant_id = i.tenant_id AND p.invoice_id = i.id
-           WHERE i.status = 'posted'
+           LEFT JOIN finance.journal_entries rev ON rev.tenant_id=i.tenant_id AND rev.id=i.reversal_journal_entry_id
+           WHERE i.business_date <= $1::date AND (i.status = 'posted' OR rev.business_date > $1::date)
              AND i.total_amount - COALESCE(p.amount, 0) > 0
          )
          SELECT customer_id,

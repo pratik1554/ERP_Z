@@ -1,6 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_POOL, withTenantTransaction } from '@erp/db';
 import {
+  supplierApAgingSchema,
+  supplierPaymentSchema,
+  supplierInvoiceSchema,
+  postSupplierPaymentResponseSchema,
+  postSupplierInvoiceResponseSchema,
+  type ApAgingQuery,
+  type CancelSupplierInvoiceRequest,
+  type CreateSupplierPaymentRequest,
+  type CreateSupplierInvoiceRequest,
+  type SupplierPaymentListQuery,
+  type SupplierInvoiceListQuery,
   goodsReceiptSchema,
   postGoodsReceiptResponseSchema,
   postPurchaseOrderResponseSchema,
@@ -224,7 +235,8 @@ export class ProcurementService {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
         `SELECT r.id, r.receipt_number, r.fiscal_year, r.order_id, r.business_date,
-                r.notes, r.created_by, r.created_at,
+                r.notes, r.created_by, r.created_at, o.supplier_id,
+                sum(round(l.quantity * l.unit_cost, 6))::text AS receipt_total,
                 jsonb_agg(jsonb_build_object(
                   'id', l.id,
                   'lineNumber', l.line_number,
@@ -236,16 +248,30 @@ export class ProcurementService {
                   'warehouseId', l.warehouse_id
                 ) ORDER BY l.line_number) AS lines
          FROM procurement.goods_receipts r
-         JOIN procurement.goods_receipt_lines l
+         JOIN (
+           SELECT id, tenant_id, receipt_id, line_number, order_line_id, item_id, description, quantity, unit_cost, warehouse_id
+           FROM procurement.goods_receipt_lines WHERE NOT $3::boolean
+           UNION ALL
+           SELECT n.id, n.tenant_id, n.receipt_id, n.line_number, l.order_line_id, n.item_id, n.description, n.quantity, n.unit_cost, n.warehouse_id
+           FROM adjustments.net_receipts n JOIN procurement.goods_receipt_lines l ON l.id=n.id
+           WHERE $3::boolean AND n.quantity>0
+         ) l
            ON l.tenant_id = r.tenant_id AND l.receipt_id = r.id
-         GROUP BY r.id
+         JOIN procurement.purchase_orders o ON o.tenant_id = r.tenant_id AND o.id = r.order_id
+         WHERE NOT $3::boolean OR NOT EXISTS (
+           SELECT 1 FROM procurement.invoices i
+           WHERE i.tenant_id = r.tenant_id AND i.receipt_id = r.id AND i.status = 'posted'
+         )
+         GROUP BY r.id, o.supplier_id
          ORDER BY r.business_date DESC, r.fiscal_year DESC, r.receipt_number DESC
-         LIMIT $1`,
-        [query.limit ?? 50],
+         LIMIT $1 OFFSET $2`,
+        [query.limit ?? 50, query.offset ?? 0, query.unbilled === 'yes'],
       );
       return result.rows.map((row) => goodsReceiptSchema.parse({
         id: row.id,
         receiptNumber: Number(row.receipt_number),
+        supplierId: row.supplier_id,
+        receiptTotal: row.receipt_total,
         fiscalYear: Number(row.fiscal_year),
         orderId: row.order_id,
         businessDate: toIsoDate(row.business_date),
@@ -254,6 +280,214 @@ export class ProcurementService {
         createdAt: toIsoTimestamp(row.created_at),
         lines: row.lines,
       }));
+    });
+  }
+
+  async listInvoices(auth: AuthContext, query: SupplierInvoiceListQuery) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const result = await client.query(
+        `SELECT procurement.invoice_json($1, i.id) AS invoice
+         FROM procurement.invoices i
+         ORDER BY i.business_date DESC, i.fiscal_year DESC, i.invoice_number DESC
+         LIMIT $2 OFFSET $3`,
+        [auth.tenantId, query.limit ?? 50, query.offset ?? 0],
+      );
+      return result.rows.map((row) => supplierInvoiceSchema.parse(row.invoice));
+    });
+  }
+
+  async getInvoice(auth: AuthContext, invoiceId: string) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const result = await client.query(
+        'SELECT procurement.invoice_json($1, $2) AS invoice',
+        [auth.tenantId, invoiceId],
+      );
+      const invoice = result.rows[0]?.invoice;
+      return invoice ? supplierInvoiceSchema.parse(invoice) : null;
+    });
+  }
+
+  async createInvoice(
+    auth: AuthContext,
+    input: CreateSupplierInvoiceRequest,
+    idempotencyKey: string | undefined,
+    correlationId: string,
+  ) {
+    this.requireIdempotencyKey(idempotencyKey);
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const result = await client.query(
+        `SELECT procurement.post_invoice(
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+        ) AS response`,
+        [
+          createId(),
+          createId(),
+          createId(),
+          auth.tenantId,
+          auth.userId,
+          idempotencyKey,
+          hashRequest({
+            method: 'POST',
+            path: '/api/v1/procurement/invoices',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
+          input.receiptId,
+          input.businessDate,
+          input.dueDate ?? null,
+          input.supplierReference,
+          correlationId,
+          createId(),
+          input.taxCodeId ?? null,
+        ],
+      );
+      return postSupplierInvoiceResponseSchema.parse(result.rows[0]?.response);
+    }).catch(mapDatabaseError);
+  }
+
+  async cancelInvoice(
+    auth: AuthContext,
+    invoiceId: string,
+    input: CancelSupplierInvoiceRequest,
+    correlationId: string,
+  ) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const result = await client.query(
+        `SELECT procurement.cancel_supplier_invoice($1, $2, $3, $4, $5, $6, $7, $8, $9) AS invoice`,
+        [
+          invoiceId,
+          auth.tenantId,
+          auth.userId,
+          input.businessDate,
+          input.reason,
+          createId(),
+          createId(),
+          correlationId,
+          createId(),
+        ],
+      );
+      return supplierInvoiceSchema.parse(result.rows[0]?.invoice);
+    }).catch(mapDatabaseError);
+  }
+
+  async createSupplierPayment(
+    auth: AuthContext,
+    input: CreateSupplierPaymentRequest,
+    idempotencyKey: string | undefined,
+    correlationId: string,
+  ) {
+    this.requireIdempotencyKey(idempotencyKey);
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const result = await client.query(
+        `SELECT procurement.post_supplier_payment(
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+        ) AS response`,
+        [
+          createId(),
+          createId(),
+          createId(),
+          auth.tenantId,
+          auth.userId,
+          idempotencyKey,
+          hashRequest({
+            method: 'POST',
+            path: '/api/v1/procurement/supplier-payments',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
+          input.invoiceId,
+          input.businessDate,
+          input.accountId,
+          input.amount,
+          input.reference ?? null,
+          correlationId,
+          createId(),
+        ],
+      );
+      return postSupplierPaymentResponseSchema.parse(result.rows[0]?.response);
+    }).catch(mapDatabaseError);
+  }
+
+  async listSupplierPayments(auth: AuthContext, query: SupplierPaymentListQuery) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const result = await client.query(
+        `SELECT procurement.payment_json($1, r.id) AS payment
+         FROM procurement.supplier_payments r
+         ORDER BY r.business_date DESC, r.fiscal_year DESC, r.payment_number DESC
+         LIMIT $2 OFFSET $3`,
+        [auth.tenantId, query.limit ?? 50, query.offset ?? 0],
+      );
+      return result.rows.map((row) => supplierPaymentSchema.parse(row.payment));
+    });
+  }
+
+  async getApAging(auth: AuthContext, query: ApAgingQuery) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      const result = await client.query(
+        `WITH paid AS (
+           SELECT tenant_id, invoice_id, sum(amount) AS amount FROM (
+             SELECT tenant_id, invoice_id, amount FROM procurement.supplier_payments WHERE business_date <= $1::date
+             UNION ALL
+             SELECT tenant_id, invoice_id, applied FROM adjustments.documents
+             WHERE kind = 'supplier_debit' AND business_date <= $1::date
+           ) settlements GROUP BY tenant_id, invoice_id
+         ), outstanding AS (
+           SELECT i.supplier_id,
+                  i.due_date,
+                  i.total_amount - COALESCE(p.amount, 0) AS amount
+           FROM procurement.invoices i
+           LEFT JOIN paid p
+             ON p.tenant_id = i.tenant_id AND p.invoice_id = i.id
+           WHERE i.business_date <= $1::date AND (i.cancelled_on IS NULL OR i.cancelled_on > $1::date)
+             AND i.total_amount - COALESCE(p.amount, 0) > 0
+         )
+         SELECT supplier_id,
+                COALESCE(sum(amount) FILTER (
+                  WHERE due_date >= $1::date), 0)::text AS current_amount,
+                COALESCE(sum(amount) FILTER (
+                  WHERE due_date < $1::date
+                    AND due_date >= $1::date - 30), 0)::text AS days_1_to_30_amount,
+                COALESCE(sum(amount) FILTER (
+                  WHERE due_date < $1::date - 30
+                    AND due_date >= $1::date - 60), 0)::text AS days_31_to_60_amount,
+                COALESCE(sum(amount) FILTER (
+                  WHERE due_date < $1::date - 60
+                    AND due_date >= $1::date - 90), 0)::text AS days_61_to_90_amount,
+                COALESCE(sum(amount) FILTER (
+                  WHERE due_date < $1::date - 90), 0)::text AS over_90_amount,
+                COALESCE(sum(amount), 0)::text AS total_outstanding
+         FROM outstanding
+         GROUP BY supplier_id`,
+        [query.asOf],
+      );
+      const supplierIds = [...new Set(result.rows.map((row) => String(row.supplier_id)))];
+      const byId = new Map(result.rows.map((row) => [String(row.supplier_id), row]));
+      const suppliers = supplierIds.length > 0
+        ? (await client.query(
+            'SELECT id, code, name FROM procurement.suppliers WHERE id = ANY($1::uuid[])',
+            [supplierIds],
+          )).rows
+        : [];
+      const supplierById = new Map(
+        suppliers.map((row) => [String(row.id), row] as const),
+      );
+      return supplierIds
+        .map((supplierId) => {
+          const row = byId.get(supplierId)!;
+          const supplier = supplierById.get(supplierId);
+          return supplierApAgingSchema.parse({
+            supplierId,
+            supplierCode: supplier?.code ?? '',
+            supplierName: supplier?.name ?? '',
+            currentAmount: row.current_amount,
+            days1to30Amount: row.days_1_to_30_amount,
+            days31to60Amount: row.days_31_to_60_amount,
+            days61to90Amount: row.days_61_to_90_amount,
+            over90Amount: row.over_90_amount,
+            totalOutstanding: row.total_outstanding,
+          });
+        })
+        .sort((left, right) => left.supplierCode.localeCompare(right.supplierCode));
     });
   }
 

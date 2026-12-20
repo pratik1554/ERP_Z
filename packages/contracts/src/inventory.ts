@@ -39,7 +39,7 @@ export const stockEntryLineInputSchema = z.object({
   warehouseId: z.uuid(),
   toWarehouseId: z.uuid().nullable(),
   quantity: positiveMoneySchema,
-  unitCost: unsignedMoneySchema,
+  unitCost: unsignedMoneySchema.optional(),
   description: z.string().trim().max(500).nullable(),
 });
 
@@ -53,6 +53,13 @@ export const createStockEntryRequestSchema = z
   })
   .superRefine((entry, context) => {
     entry.lines.forEach((line, index) => {
+      if (entry.entryType === 'receipt' && line.unitCost === undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: ['lines', index, 'unitCost'],
+          message: 'A receipt requires a unit cost',
+        });
+      }
       if (entry.entryType === 'transfer') {
         if (!line.toWarehouseId) {
           context.addIssue({
@@ -83,12 +90,14 @@ export const stockEntryLineSchema = z.object({
   itemId: z.uuid(),
   warehouseId: z.uuid(),
   quantity: signedMoneySchema,
+  lineValue: signedMoneySchema.nullable().default(null),
   unitCost: unsignedMoneySchema,
   description: z.string().nullable(),
 });
 
 export const stockEntrySchema = z.object({
   id: z.uuid(),
+  journalEntryId: z.uuid().nullable().default(null),
   entryNumber: z.number().int().positive(),
   fiscalYear: z.number().int(),
   businessDate: z.iso.date(),
@@ -120,6 +129,8 @@ export const stockBalanceSchema = z.object({
   warehouseCode: z.string(),
   warehouseName: z.string(),
   quantity: unsignedMoneySchema,
+  stockValue: unsignedMoneySchema.nullable(),
+  averageCost: unsignedMoneySchema.nullable(),
   updatedAt: z.iso.datetime(),
 });
 
