@@ -218,3 +218,7 @@ This starts a disposable embedded PostgreSQL, posts 5,000 journals through 20 se
 8. Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`.
 
 See `docs/adr/` for the architectural decisions.
+
+## Licence
+
+ERP_Z is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 the ERP_Z project.
