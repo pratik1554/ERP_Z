@@ -16,7 +16,7 @@ import {
   Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconCheck } from '@tabler/icons-react';
+import { IconArrowDownLeft, IconArrowUpRight, IconScale, IconPlus } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createColumnHelper,
@@ -144,10 +144,21 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
   );
 
   return (
+    <>
+      <div className="ledger-summary">
+        <div><IconArrowDownLeft /><span>Total debits<small>As of {asOf}</small></span>
+          <strong>{trialBalance?.totals.debit ?? '—'}<small>{trialBalance?.currency}</small></strong></div>
+        <div><IconArrowUpRight /><span>Total credits<small>As of {asOf}</small></span>
+          <strong>{trialBalance?.totals.credit ?? '—'}<small>{trialBalance?.currency}</small></strong></div>
+        <div><IconScale /><span>Trial balance<small>As of {asOf}</small></span>
+          <strong className={trialBalance?.balanced ? 'positive' : ''}>
+            {trialBalance ? trialBalance.balanced ? 'Balanced' : 'Out of balance' : '—'}
+          </strong></div>
+      </div>
     <div className="workspace-grid">
       <Stack>
         <Card withBorder shadow="xs">
-          <Title order={3}>Post a balanced journal</Title>
+          <Title order={3}>New journal entry</Title>
           <Divider my="sm" />
           {role === 'auditor' ? (
             <Alert color="blue">Auditor access is read-only. Posting and reversal are denied by the server.</Alert>
@@ -205,11 +216,6 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
                 w={160}
               />
               <Button variant="light" onClick={() => setAsOf(asOfDraft)}>Apply</Button>
-              {trialBalance ? (
-                <Badge color={trialBalance.balanced ? 'green' : 'red'} leftSection={<IconCheck size={14} />}>
-                  {trialBalance.balanced ? 'Balanced' : 'Out of balance'}
-                </Badge>
-              ) : null}
             </Group>
           </Group>
           <Divider my="sm" />
@@ -221,7 +227,7 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
           <Group justify="space-between">
             <div>
               <Title order={3}>Journal register</Title>
-              <Text size="sm" c="dimmed">Most recent 25 posted entries. Corrections are reversals, never edits.</Text>
+              <Text size="sm" c="dimmed">Latest 25 entries. Reverse an entry to correct it.</Text>
             </div>
             <Button variant="light" size="xs" loading={journalsQuery.isFetching} onClick={() => void journalsQuery.refetch()}>
               Refresh
@@ -297,6 +303,7 @@ export function LedgerTab({ tenantId, role }: { tenantId: string; role: TenantRo
         onClose={() => setReverseTarget(undefined)}
       />
     </div>
+    </>
   );
 }
 
@@ -476,8 +483,7 @@ function JournalForm({
       <input type="hidden" {...register('lines.1.debit')} />
       {formState.errors.lines?.root?.message ? <Alert color="red" mt="sm">{formState.errors.lines.root.message}</Alert> : null}
       <div className="button-row">
-        <Button type="submit" loading={pending}>Post journal</Button>
-        <Text size="sm" c="dimmed">Amounts remain decimal strings end to end.</Text>
+        <Button leftSection={<IconPlus size={16} />} type="submit" loading={pending}>Post journal</Button>
       </div>
     </form>
   );
@@ -503,7 +509,7 @@ function TrialBalanceTable({ trialBalance }: { trialBalance: TrialBalance }) {
           {table.getHeaderGroups().map((group) => (
             <Table.Tr key={group.id}>
               {group.headers.map((header) => (
-                <Table.Th key={header.id}>
+                <Table.Th key={header.id} className={['debit', 'credit', 'balance'].includes(header.column.id) ? 'numeric-cell' : undefined}>
                   {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                 </Table.Th>
               ))}

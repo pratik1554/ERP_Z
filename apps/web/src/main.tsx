@@ -17,7 +17,18 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MantineProvider>
+    <MantineProvider theme={{
+      fontFamily: '"Segoe UI", system-ui, sans-serif',
+      primaryColor: 'teal',
+      primaryShade: 8,
+      defaultRadius: 'md',
+      headings: { sizes: { h3: { fontSize: '1.05rem' }, h4: { fontSize: '0.95rem' } } },
+      components: {
+        Card: { defaultProps: { radius: 'md', padding: 'lg' } },
+        Table: { defaultProps: { verticalSpacing: 'sm', horizontalSpacing: 'sm' } },
+        Badge: { defaultProps: { variant: 'light', radius: 'sm' } },
+      },
+    }}>
       <Notifications position="top-right" />
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Divider, Group, Modal, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
-import { IconShieldLock } from '@tabler/icons-react';
+import { IconArrowRight, IconMail, IconLock } from '@tabler/icons-react';
+import { Brand, Skyline } from '../../components/Brand';
 import { useQuery } from '@tanstack/react-query';
 import type { Session } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
@@ -62,11 +63,22 @@ export function Login({ onSuccess }: Props) {
   }
 
   return (
-    <main className="workspace" style={{ maxWidth: 510, paddingTop: '9vh' }}>
-      <Card withBorder shadow="sm" padding="xl">
+    <main className="login-shell">
+      <aside className="login-art">
+        <Brand />
+        <div className="login-copy">
+          <h2>Financial control<span>.</span></h2>
+          <p>Manage accounting, inventory and operations in one workspace.</p>
+        </div>
+        <Skyline />
+      </aside>
+      <Card className="login-form" padding={0}>
         <Stack>
-          <Group gap="xs"><IconShieldLock size={28} /><Text fw={600}>ERP · Financial control</Text></Group>
-          <Title order={2}>{activate ? 'Activate your account' : 'Sign in'}</Title>
+          <Brand />
+          <div className="login-intro">
+            <Title order={1}>{activate ? 'Activate your account' : 'Sign in'}</Title>
+            <Text c="dimmed">{activate ? 'Use your one-time code to set a new password.' : 'Access your ERP workspace.'}</Text>
+          </div>
           {!options && !error && <Text>Loading sign-in methods…</Text>}
           {(failure || error) && <Alert color="red">{failure || errorMessage(error)}</Alert>}
           {options?.password && <form onSubmit={(e) => {
@@ -80,16 +92,16 @@ export function Login({ onSuccess }: Props) {
             });
           }}>
             <Stack>
-              <TextInput required type="email" autoComplete="username" label="Email" value={email}
+              <TextInput leftSection={<IconMail size={18} />} placeholder="you@company.com" required type="email" autoComplete="username" label="Email" value={email}
                 onChange={(e) => setEmail(e.currentTarget.value)} />
               {activate && <PasswordInput required label="One-time activation code" autoComplete="one-time-code"
                 description="Use the code issued by your administrator or the local setup file."
                 value={code} onChange={(e) => setCode(e.currentTarget.value)} />}
-              <PasswordInput required label={activate ? 'New password' : 'Password'}
+              <PasswordInput leftSection={<IconLock size={18} />} placeholder={activate ? "Create a password" : "Enter your password"} required label={activate ? 'New password' : 'Password'}
                 description={activate ? 'At least 12 characters' : undefined} minLength={activate ? 12 : 1}
                 autoComplete={activate ? 'new-password' : 'current-password'} maxLength={256}
                 value={password} onChange={(e) => setPassword(e.currentTarget.value)} />
-              <Button type="submit" loading={busy}>{activate ? 'Set password and sign in' : 'Sign in'}</Button>
+              <Button rightSection={<IconArrowRight size={18}/>} type="submit" loading={busy}>{activate ? 'Set password and sign in' : 'Sign in'}</Button>
               <Button type="button" variant="subtle" disabled={busy} onClick={() => {
                 setActivate(!activate); setCode(''); setPassword(''); setFailure('');
               }}>{activate ? 'Back to sign in' : 'Activate account or reset password'}</Button>

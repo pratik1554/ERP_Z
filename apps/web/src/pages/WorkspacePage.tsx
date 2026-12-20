@@ -1,6 +1,7 @@
+import { Brand } from '../components/Brand';
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Group, Tabs, Text, Title } from '@mantine/core';
-import { IconBook2, IconCalendarStats, IconChartHistogram, IconLogout, IconPackages, IconReceipt2, IconShieldLock, IconShoppingCart, IconUsers } from '@tabler/icons-react';
+import { Burger, Button, Drawer, Title } from '@mantine/core';
+import { IconBuilding, IconReceiptTax, IconReceiptRefund, IconBook2, IconCalendarStats, IconChartHistogram, IconLogout, IconPackages, IconReceipt2, IconShieldLock, IconShoppingCart, IconUsers } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Session } from '@erp/contracts';
 import { api, setAccessToken } from '../api/client';
@@ -17,6 +18,8 @@ import { UsersTab } from '../features/identity/UsersTab';
 import { Login, ChangePassword } from '../features/identity/Login';
 
 export function WorkspacePage() {
+  const [active, setActive] = useState('ledger');
+  const [menu, setMenu] = useState(false);
   const [session, setSession] = useState<Session>();
   const cache = useQueryClient();
   const enter = useCallback((next: Session) => {
@@ -25,6 +28,8 @@ export function WorkspacePage() {
   }, []);
   const clear = useCallback(() => {
     setAccessToken(undefined);
+    setActive('ledger');
+    setMenu(false);
     setSession(undefined);
     cache.clear();
   }, [cache]);
@@ -41,44 +46,71 @@ export function WorkspacePage() {
   if (!session) return <Login onSuccess={enter} />;
   const { tenantId, role } = session;
   const canAudit = role === 'tenant_admin' || role === 'auditor';
-  return (
-    <main className="workspace">
-      <header className="workspace-header">
-        <div>
-          <Title order={1}>Financial control plane</Title>
-          <Text c="dimmed">{session.tenantName} · {session.displayName}</Text>
+  const modules = [
+    { id: 'ledger', name: 'Ledger', group: 'Finance', icon: IconBook2 },
+    { id: 'reports', name: 'Reports', group: 'Finance', icon: IconChartHistogram },
+    { id: 'periods', name: 'Periods', group: 'Finance', icon: IconCalendarStats },
+    { id: 'taxes', name: 'Taxes', group: 'Finance', icon: IconReceiptTax },
+    { id: 'inventory', name: 'Inventory', group: 'Operations', icon: IconPackages },
+    { id: 'procurement', name: 'Procurement', group: 'Operations', icon: IconShoppingCart },
+    { id: 'sales', name: 'Sales', group: 'Operations', icon: IconReceipt2 },
+    { id: 'returns', name: 'Returns & notes', group: 'Operations', icon: IconReceiptRefund },
+    { id: 'audit', name: 'Audit', group: 'Administration', icon: IconShieldLock, hidden: !canAudit },
+    { id: 'users', name: 'Users & permissions', group: 'Administration', icon: IconUsers, hidden: role !== 'tenant_admin' },
+  ].filter(item => !item.hidden);
+  const current = modules.find(item => item.id === active) ?? modules[0]!;
+  const navigation = (
+    <div className="rail">
+      <Brand />
+      <nav aria-label="Workspace">
+        {Array.from(new Set(modules.map(item => item.group))).map(group => (
+          <div key={group}>
+            <div className="group-label">{group}</div>
+            {modules.filter(item => item.group === group).map(({ icon: Icon, id, name }) => (
+              <button key={id} aria-current={active === id ? 'page' : undefined}
+                onClick={() => { setActive(id); setMenu(false); window.scrollTo(0, 0); }}>
+                <Icon size={19} stroke={1.7} aria-hidden="true" />{name}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <div className="rail-footer">
+        <div className="identity">
+          <span>{session.displayName.slice(0, 1).toUpperCase()}</span>
+          <div>{session.displayName}<small>{role === 'tenant_admin' ? 'Administrator' : role}</small></div>
         </div>
-        <Group gap="xs">
-          <Badge variant="light">{role.replace('_', ' ')}</Badge>
-          {session.canChangePassword && <ChangePassword onSuccess={enter} />}
-          <Button variant="subtle" leftSection={<IconLogout size={16} />}
-            onClick={async () => { try { await api.POST('/auth/logout'); } finally { clear(); } }}>Sign out</Button>
-        </Group>
-      </header>
-      <Tabs defaultValue="ledger" variant="outline">
-        <Tabs.List>
-          <Tabs.Tab value="ledger" leftSection={<IconBook2 size={16} />}>Ledger</Tabs.Tab>
-          <Tabs.Tab value="reports" leftSection={<IconChartHistogram size={16} />}>Reports</Tabs.Tab>
-          <Tabs.Tab value="periods" leftSection={<IconCalendarStats size={16} />}>Periods</Tabs.Tab>
-          <Tabs.Tab value="inventory" leftSection={<IconPackages size={16} />}>Inventory</Tabs.Tab>
-          <Tabs.Tab value="procurement" leftSection={<IconShoppingCart size={16} />}>Procurement</Tabs.Tab>
-          <Tabs.Tab value="sales" leftSection={<IconReceipt2 size={16} />}>Sales</Tabs.Tab>
-          <Tabs.Tab value="taxes">Taxes</Tabs.Tab>
-          <Tabs.Tab value="returns">Returns &amp; notes</Tabs.Tab>
-          {canAudit && <Tabs.Tab value="audit" leftSection={<IconShieldLock size={16} />}>Audit</Tabs.Tab>}
-          {role === 'tenant_admin' && <Tabs.Tab value="users" leftSection={<IconUsers size={16} />}>Users & permissions</Tabs.Tab>}
-        </Tabs.List>
-        <Tabs.Panel value="ledger" pt="md"><LedgerTab tenantId={tenantId} role={role} /></Tabs.Panel>
-        <Tabs.Panel value="reports" pt="md"><ReportsTab tenantId={tenantId} role={role} /></Tabs.Panel>
-        <Tabs.Panel value="periods" pt="md"><PeriodsTab tenantId={tenantId} role={role} /></Tabs.Panel>
-        <Tabs.Panel value="inventory" pt="md"><InventoryTab tenantId={tenantId} role={role} /></Tabs.Panel>
-        <Tabs.Panel value="procurement" pt="md"><ProcurementTab tenantId={tenantId} role={role} /></Tabs.Panel>
-        <Tabs.Panel value="sales" pt="md"><SalesTab tenantId={tenantId} role={role} /></Tabs.Panel>
-        <Tabs.Panel value="taxes" pt="md"><TaxesTab key={tenantId} tenantId={tenantId} role={role} /></Tabs.Panel>
-        <Tabs.Panel value="returns" pt="md"><ReturnsTab key={tenantId} tenantId={tenantId} role={role} /></Tabs.Panel>
-        {canAudit && <Tabs.Panel value="audit" pt="md"><AuditTab tenantId={tenantId} role={role} /></Tabs.Panel>}
-        {role === 'tenant_admin' && <Tabs.Panel value="users" pt="md"><UsersTab session={session} /></Tabs.Panel>}
-      </Tabs>
-    </main>
+        {session.canChangePassword && <ChangePassword onSuccess={enter} />}
+        <Button variant="subtle" leftSection={<IconLogout size={16} />}
+          onClick={async () => { try { await api.POST('/auth/logout'); } finally { clear(); } }}>Sign out</Button>
+      </div>
+    </div>
+  );
+  return (
+    <div className="shell">
+      <aside className="sidebar">{navigation}</aside>
+      <Drawer classNames={{ body: 'nav-body', content: 'nav-drawer' }} opened={menu}
+        onClose={() => setMenu(false)} size={270} title="Navigation">{navigation}</Drawer>
+      <main className="workspace">
+        <header className="topbar">
+          <Burger className="menu-toggle" opened={menu} onClick={() => setMenu(true)} size="sm" aria-label="Open navigation" />
+          <span>{current.group}</span><span aria-hidden="true">/</span><strong>{current.name}</strong>
+          <div className="tenant"><IconBuilding size={17} />{session.tenantName}</div>
+        </header>
+        <div className="page-content">
+          <Title order={1}>{active === 'ledger' ? 'General ledger' : current.name}</Title>
+        <section hidden={active !== 'ledger'}><LedgerTab tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'reports'}><ReportsTab tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'periods'}><PeriodsTab tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'inventory'}><InventoryTab tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'procurement'}><ProcurementTab tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'sales'}><SalesTab tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'taxes'}><TaxesTab key={tenantId} tenantId={tenantId} role={role} /></section>
+        <section hidden={active !== 'returns'}><ReturnsTab key={tenantId} tenantId={tenantId} role={role} /></section>
+        {canAudit && <section hidden={active !== 'audit'}><AuditTab tenantId={tenantId} role={role} /></section>}
+        {role === 'tenant_admin' && <section hidden={active !== 'users'}><UsersTab session={session} /></section>}
+        </div>
+      </main>
+    </div>
   );
 }

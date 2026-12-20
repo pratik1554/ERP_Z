@@ -1,5 +1,24 @@
 # Identity and audit operations
 
+## Desktop owner recovery
+
+For a lost password on the sole active local administrator account
+`dev-admin@example.test`, run `node packages/testing/dist/recover-admin.js --issue`
+from the built project on the Windows desktop with ERP running. The signed-in
+Windows user must own the private local installation key and ERP folder.
+This relies on the Windows session and file permissions. Lock the PC when away.
+The command verifies the local database directory and the original account IDs.
+It rejects shared installations and tenants with another enabled administrator.
+
+Open the printed local file privately. Use **Activate account or reset password**
+with the email, one-time code and a new password within 30 minutes. Remove the
+file after use. Issuing another code replaces the previous one. Issuance leaves
+the current password, login throttling and sessions intact. Completing activation
+changes the password and invalidates prior sessions. The audit event
+`auth.desktop_recovery` identifies the target account as for desktop bootstrap,
+and records the Windows owner's SID and expiration separately. No HTTP endpoint
+issues owner recovery codes.
+
 ## Desktop accounts
 
 Open `http://127.0.0.1:5173/` → **Activate account or reset password**.
