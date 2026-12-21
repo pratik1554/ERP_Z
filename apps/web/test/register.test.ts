@@ -21,14 +21,41 @@ test('invoice preview uses overrides and the default rate', () => {
 });
 
 import { orderLines } from '../src/features/sales/orderImport';
-import { translate } from '../src/features/reports/translation';
+import { statementRows } from '../src/features/reports/statementExport';
 test('unknown SKUs fail before modifying the draft', () => {
   const header = ['SKU', 'Description', 'Quantity', 'Unit price'];
   expect(() => orderLines([header, ['unknown', 'Stock', '2', '1']], [])).toThrow('row 2');
   expect(orderLines([header, ['', 'Delivery', '1', '0.100001']], [])[0]?.unitPrice).toBe('0.100001');
 });
-test('rate comparison rounds without binary floating point', () => {
-  expect(translate('-0.000001', '0.5')).toBe('-0.000001');
-  expect(translate('10000000000000.000001', '1')).toBe('10000000000000.000001');
-  expect(translate('10', '0')).toBeNull();
+test('statement exports preserve the rate source and full converted precision', () => {
+  const rows = statementRows({
+    currency: 'USD',
+    baseCurrency: 'INR',
+    rateMethod: 'closing',
+    asOf: '2026-12-31',
+    rates: [
+      {
+        id: 'one',
+        currency: 'USD',
+        baseCurrency: 'INR',
+        effectiveFrom: '2026-01-01',
+        rate: '0.01234567',
+        source: 'Treasury',
+        recordedAt: '2026-01-01T00:00:00Z',
+      },
+    ],
+    assets: [],
+    liabilities: [],
+    equity: [],
+    currentEarnings: '0',
+    balanced: true,
+    totals: {
+      assets: '0.00000001234567',
+      equity: '0.00000001234567',
+      liabilities: '0',
+      liabilitiesAndEquity: '0.00000001234567',
+    },
+  });
+  expect(rows).toContainEqual(['assets', '0.00000001234567']);
+  expect(rows.at(-1)).toContain('Treasury');
 });

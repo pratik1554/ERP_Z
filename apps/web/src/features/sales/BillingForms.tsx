@@ -12,7 +12,7 @@ import {
 } from '@erp/contracts';
 import { TaxPicker, useTaxDetail } from '../taxes/TaxPicker';
 import { today } from '../../utils/dates';
-import { formatDecimal } from './decimal';
+import { formatDecimal } from '../../utils/decimal';
 export function CreateInvoiceForm({
   tenantId,
   shipments,

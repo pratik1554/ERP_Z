@@ -1,6 +1,6 @@
 # Tax management
 
-Back up the target database, apply migrations in order through 020 with `pnpm migrate` and deploy the matching API and web builds together. Verify account 1300 (input tax, asset) and 2300 (output tax, liability). Existing invoices retain their original totals with zero tax. Downgrade removes schedules and is blocked once the tax ledger contains entries. Use the backup for a complete rollback.
+Back up the target database, apply migrations in order through 021 with `pnpm migrate` and deploy the matching API and web builds together. Verify account 1300 (input tax, asset) and 2300 (output tax, liability). Existing invoices retain their original totals with zero tax. Downgrade removes schedules and is blocked once the tax ledger contains entries. Use the backup for a complete rollback.
 
 ## Set up rates
 

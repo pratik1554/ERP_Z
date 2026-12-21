@@ -1,20 +1,13 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Headers,
-  Param,
-  Patch,
-  Post,
-  Query,
-  Req,
-} from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { CurrentAuth, Roles } from '@erp/platform';
 import { newId } from '@erp/kernel';
 import { DomainError } from '@erp/kernel';
 import {
   accountSchema,
+  rateInputSchema,
+  reportingRateSchema,
+  rateBookSchema,
   balanceSheetQuerySchema,
   balanceSheetSchema,
   createAccountRequestSchema,
@@ -66,6 +59,9 @@ class CreateFiscalPeriodRequestDto extends createZodDto(createFiscalPeriodReques
 class PeriodActionRequestDto extends createZodDto(periodActionRequestSchema) {}
 class FiscalPeriodParamsDto extends createZodDto(fiscalPeriodParamsSchema) {}
 class FiscalPeriodDto extends createZodDto(fiscalPeriodSchema) {}
+class RateInputDto extends createZodDto(rateInputSchema) {}
+class RateBookDto extends createZodDto(rateBookSchema) {}
+class ReportingRateDto extends createZodDto(reportingRateSchema) {}
 class ProfitAndLossQueryDto extends createZodDto(profitAndLossQuerySchema) {}
 class ProfitAndLossDto extends createZodDto(profitAndLossSchema) {}
 class BalanceSheetQueryDto extends createZodDto(balanceSheetQuerySchema) {}
@@ -144,20 +140,14 @@ export class FinanceController {
   @Get('journals')
   @Roles('tenant_admin', 'accountant', 'auditor')
   @ZodResponse({ status: 200, type: [JournalEntryDto] })
-  journals(
-    @CurrentAuth() auth: AuthContext,
-    @Query() query: JournalListQueryDto,
-  ) {
+  journals(@CurrentAuth() auth: AuthContext, @Query() query: JournalListQueryDto) {
     return this.finance.listJournals(auth, query as JournalListQuery);
   }
 
   @Get('journals/:id')
   @Roles('tenant_admin', 'accountant', 'auditor')
   @ZodResponse({ status: 200, type: JournalEntryDto })
-  async journal(
-    @CurrentAuth() auth: AuthContext,
-    @Param() params: JournalIdParamsDto,
-  ) {
+  async journal(@CurrentAuth() auth: AuthContext, @Param() params: JournalIdParamsDto) {
     const journal = await this.finance.getJournal(auth, params.id);
     if (!journal) {
       throw new DomainError(404, 'JOURNAL_NOT_FOUND', 'Journal entry not found');
@@ -189,10 +179,7 @@ export class FinanceController {
   @Get('trial-balance')
   @Roles('tenant_admin', 'accountant', 'auditor')
   @ZodResponse({ status: 200, type: TrialBalanceDto })
-  trialBalance(
-    @CurrentAuth() auth: AuthContext,
-    @Query() query: TrialBalanceQueryDto,
-  ) {
+  trialBalance(@CurrentAuth() auth: AuthContext, @Query() query: TrialBalanceQueryDto) {
     return this.finance.getTrialBalance(auth, (query as TrialBalanceQuery).asOf);
   }
 
@@ -263,23 +250,37 @@ export class FinanceController {
     );
   }
 
+  @Get('reports/rates')
+  @Roles('tenant_admin', 'accountant', 'auditor')
+  @ZodResponse({ status: 200, type: RateBookDto })
+  rates(@CurrentAuth() auth: AuthContext) {
+    return this.finance.listRates(auth);
+  }
+
+  @Post('reports/rates')
+  @Roles('tenant_admin')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ZodResponse({ status: 201, type: ReportingRateDto })
+  recordRate(
+    @CurrentAuth() auth: AuthContext,
+    @Body() input: RateInputDto,
+    @Headers('idempotency-key') key: string | undefined,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.finance.recordRate(auth, input, key, request.correlationId ?? newId());
+  }
+
   @Get('reports/profit-and-loss')
   @Roles('tenant_admin', 'accountant', 'auditor')
   @ZodResponse({ status: 200, type: ProfitAndLossDto })
-  profitAndLoss(
-    @CurrentAuth() auth: AuthContext,
-    @Query() query: ProfitAndLossQueryDto,
-  ) {
+  profitAndLoss(@CurrentAuth() auth: AuthContext, @Query() query: ProfitAndLossQueryDto) {
     return this.finance.getProfitAndLoss(auth, query as ProfitAndLossQuery);
   }
 
   @Get('reports/balance-sheet')
   @Roles('tenant_admin', 'accountant', 'auditor')
   @ZodResponse({ status: 200, type: BalanceSheetDto })
-  balanceSheet(
-    @CurrentAuth() auth: AuthContext,
-    @Query() query: BalanceSheetQueryDto,
-  ) {
+  balanceSheet(@CurrentAuth() auth: AuthContext, @Query() query: BalanceSheetQueryDto) {
     return this.finance.getBalanceSheet(auth, query as BalanceSheetQuery);
   }
 }

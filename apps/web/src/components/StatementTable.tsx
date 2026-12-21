@@ -1,16 +1,14 @@
 import { Table, Text } from '@mantine/core';
 import type { StatementRow } from '@erp/contracts';
-import { formatMoney } from '../utils/money';
+import { formatQty } from '../utils/money';
 
-export function StatementTable({
-  rows,
-  emptyLabel,
-}: {
-  rows: StatementRow[];
-  emptyLabel: string;
-}) {
+export function StatementTable({ rows, emptyLabel }: { rows: StatementRow[]; emptyLabel: string }) {
   if (rows.length === 0) {
-    return <Text c="dimmed" size="sm">{emptyLabel}</Text>;
+    return (
+      <Text c="dimmed" size="sm">
+        {emptyLabel}
+      </Text>
+    );
   }
 
   return (
@@ -27,7 +25,7 @@ export function StatementTable({
           <Table.Tr key={row.accountId}>
             <Table.Td>{row.code}</Table.Td>
             <Table.Td>{row.name}</Table.Td>
-            <Table.Td className="numeric-cell">{formatMoney(row.amount)}</Table.Td>
+            <Table.Td className="numeric-cell">{formatQty(row.amount)}</Table.Td>
           </Table.Tr>
         ))}
       </Table.Tbody>

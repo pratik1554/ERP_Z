@@ -3,7 +3,7 @@ import { Button, Alert, Modal } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import type { Invoice, Customer } from '@erp/contracts';
 import { api, errorMessage } from '../../api/client';
-import { formatDecimal as money } from './decimal';
+import { formatDecimal as money } from '../../utils/decimal';
 import './invoice.css';
 
 export function InvoicePrint({

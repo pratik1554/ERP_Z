@@ -1,7 +1,11 @@
+import { statement, rateColumns } from './reporting.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_POOL, idempotent, withTenantTransaction } from '@erp/db';
 import {
   accountSchema,
+  reportingRateSchema,
+  rateBookSchema,
+  type RateInput,
   balanceSheetSchema,
   fiscalPeriodSchema,
   journalEntrySchema,
@@ -70,10 +74,9 @@ export class FinanceService {
   ) {
     this.requireIdempotencyKey(idempotencyKey);
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const original = await client.query(
-        'SELECT id, currency FROM finance.journal_entries WHERE id = $1',
-        [journalId],
-      );
+      const original = await client.query('SELECT id, currency FROM finance.journal_entries WHERE id = $1', [
+        journalId,
+      ]);
       const originalEntry = original.rows[0];
       if (!originalEntry) {
         throw new DomainError(404, 'JOURNAL_NOT_FOUND', 'Journal entry not found');
@@ -142,19 +145,21 @@ export class FinanceService {
          LIMIT $3`,
         [query.from ?? null, query.to ?? null, query.limit ?? 50],
       );
-      return result.rows.map((row) => journalEntrySchema.parse({
-        id: row.id,
-        tenantId: row.tenant_id,
-        entryNumber: Number(row.entry_number),
-        fiscalYear: Number(row.fiscal_year),
-        businessDate: toIsoDate(row.business_date),
-        description: row.description,
-        currency: row.currency,
-        reversesEntryId: row.reverses_entry_id,
-        createdBy: row.created_by,
-        createdAt: toIsoTimestamp(row.created_at),
-        lines: row.lines,
-      }));
+      return result.rows.map((row) =>
+        journalEntrySchema.parse({
+          id: row.id,
+          tenantId: row.tenant_id,
+          entryNumber: Number(row.entry_number),
+          fiscalYear: Number(row.fiscal_year),
+          businessDate: toIsoDate(row.business_date),
+          description: row.description,
+          currency: row.currency,
+          reversesEntryId: row.reverses_entry_id,
+          createdBy: row.created_by,
+          createdAt: toIsoTimestamp(row.created_at),
+          lines: row.lines,
+        }),
+      );
     });
   }
 
@@ -164,15 +169,17 @@ export class FinanceService {
         `SELECT id, code, name, type, is_active, description, version
          FROM finance.accounts ORDER BY code`,
       );
-      return result.rows.map((row) => accountSchema.parse({
-        id: row.id,
-        code: row.code,
-        name: row.name,
-        type: row.type,
-        isActive: row.is_active,
-        description: row.description,
-        version: Number(row.version),
-      }));
+      return result.rows.map((row) =>
+        accountSchema.parse({
+          id: row.id,
+          code: row.code,
+          name: row.name,
+          type: row.type,
+          isActive: row.is_active,
+          description: row.description,
+          version: Number(row.version),
+        }),
+      );
     });
   }
 
@@ -337,12 +344,28 @@ export class FinanceService {
           tenantId: auth.tenantId,
           actorId: auth.userId,
           key: idempotencyKey,
-          hash: hashRequest({ method: 'POST', path: '/api/v1/accounts', tenantId: auth.tenantId, body: input }),
+          hash: hashRequest({
+            method: 'POST',
+            path: '/api/v1/accounts',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
         },
         async () => {
           const result = await client.query(
             'SELECT finance.create_account($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS account',
-            [createId(), auth.tenantId, auth.userId, input.code, input.name, input.type, input.description, createId(), correlationId, createId()],
+            [
+              createId(),
+              auth.tenantId,
+              auth.userId,
+              input.code,
+              input.name,
+              input.type,
+              input.description,
+              createId(),
+              correlationId,
+              createId(),
+            ],
           );
           return accountSchema.parse(result.rows[0]?.account);
         },
@@ -365,12 +388,26 @@ export class FinanceService {
           tenantId: auth.tenantId,
           actorId: auth.userId,
           key: idempotencyKey,
-          hash: hashRequest({ method: 'PATCH', path: `/api/v1/accounts/${accountId}`, tenantId: auth.tenantId, body: input }),
+          hash: hashRequest({
+            method: 'PATCH',
+            path: `/api/v1/accounts/${accountId}`,
+            tenantId: auth.tenantId,
+            body: input,
+          }),
         },
         async () => {
           const result = await client.query(
             'SELECT finance.update_account($1,$2,$3,$4,$5::jsonb,$6,$7,$8) AS account',
-            [auth.tenantId, auth.userId, accountId, input.expectedVersion, JSON.stringify(input), createId(), correlationId, createId()],
+            [
+              auth.tenantId,
+              auth.userId,
+              accountId,
+              input.expectedVersion,
+              JSON.stringify(input),
+              createId(),
+              correlationId,
+              createId(),
+            ],
           );
           return accountSchema.parse(result.rows[0]?.account);
         },
@@ -379,153 +416,72 @@ export class FinanceService {
     }).catch(mapDatabaseError);
   }
 
-  async getProfitAndLoss(auth: AuthContext, query: ProfitAndLossQuery) {
+  async listRates(auth: AuthContext) {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const rows = await client.query(
-        `WITH movements AS (
-           SELECT l.account_id, sum(l.debit) AS debit, sum(l.credit) AS credit
-           FROM finance.journal_lines l
-           JOIN finance.journal_entries e
-             ON e.tenant_id = l.tenant_id
-            AND e.id = l.entry_id
-            AND e.business_date BETWEEN $1 AND $2
-            AND NOT EXISTS (SELECT 1 FROM finance.year_closings c WHERE c.tenant_id=e.tenant_id
-              AND (c.journal_id=e.id OR c.reversal_id=e.id))
-           GROUP BY l.account_id
-         )
-         SELECT a.id, a.code, a.name, a.type,
-                (CASE WHEN a.type = 'revenue'
-                      THEN COALESCE(m.credit, 0) - COALESCE(m.debit, 0)
-                      ELSE COALESCE(m.debit, 0) - COALESCE(m.credit, 0)
-                 END)::text AS amount
-         FROM finance.accounts a
-         LEFT JOIN movements m ON m.account_id = a.id
-         WHERE a.is_active = true AND a.type IN ('revenue', 'expense')
-         ORDER BY a.code`,
-        [query.from, query.to],
+      const result = await client.query(
+        `SELECT ${rateColumns} FROM finance.reporting_rates
+        WHERE tenant_id=$1 AND base_currency=$2 ORDER BY effective_from DESC,revision DESC`,
+        [auth.tenantId, auth.baseCurrency],
       );
-      const totals = await client.query(
-        `WITH movements AS (
-           SELECT l.account_id, sum(l.debit) AS debit, sum(l.credit) AS credit
-           FROM finance.journal_lines l
-           JOIN finance.journal_entries e
-             ON e.tenant_id = l.tenant_id
-            AND e.id = l.entry_id
-            AND e.business_date BETWEEN $1 AND $2
-            AND NOT EXISTS (SELECT 1 FROM finance.year_closings c WHERE c.tenant_id=e.tenant_id
-              AND (c.journal_id=e.id OR c.reversal_id=e.id))
-           GROUP BY l.account_id
-         ), amounts AS (
-           SELECT a.type,
-                  CASE WHEN a.type = 'revenue'
-                        THEN COALESCE(m.credit, 0) - COALESCE(m.debit, 0)
-                        ELSE COALESCE(m.debit, 0) - COALESCE(m.credit, 0)
-                   END AS amount
-           FROM finance.accounts a
-           LEFT JOIN movements m ON m.account_id = a.id
-           WHERE a.is_active = true AND a.type IN ('revenue', 'expense')
-         )
-         SELECT COALESCE(sum(CASE WHEN type = 'revenue' THEN amount END), 0)::text AS revenue,
-                COALESCE(sum(CASE WHEN type = 'expense' THEN amount END), 0)::text AS expenses,
-                (COALESCE(sum(CASE WHEN type = 'revenue' THEN amount END), 0)
-                 - COALESCE(sum(CASE WHEN type = 'expense' THEN amount END), 0))::text AS net_income
-         FROM amounts`,
-        [query.from, query.to],
-      );
-      const revenue = rows.rows
-        .filter((row) => row.type === 'revenue')
-        .map(mapStatementRow);
-      const expenses = rows.rows
-        .filter((row) => row.type === 'expense')
-        .map(mapStatementRow);
-      return profitAndLossSchema.parse({
-        from: query.from,
-        to: query.to,
-        currency: auth.baseCurrency,
-        revenue,
-        expenses,
-        totals: {
-          revenue: totals.rows[0]?.revenue ?? '0',
-          expenses: totals.rows[0]?.expenses ?? '0',
-          netIncome: totals.rows[0]?.net_income ?? '0',
-        },
-      });
+      return rateBookSchema.parse({ baseCurrency: auth.baseCurrency, rates: result.rows });
     });
   }
 
-  async getBalanceSheet(auth: AuthContext, query: BalanceSheetQuery) {
-    return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
-      const rows = await client.query(
-        `WITH movements AS (
-           SELECT l.account_id, sum(l.debit) AS debit, sum(l.credit) AS credit
-           FROM finance.journal_lines l
-           JOIN finance.journal_entries e
-             ON e.tenant_id = l.tenant_id
-            AND e.id = l.entry_id
-            AND e.business_date <= $1
-           GROUP BY l.account_id
-         )
-         SELECT a.id, a.code, a.name, a.type,
-                (CASE WHEN a.type IN ('asset', 'expense')
-                      THEN COALESCE(m.debit, 0) - COALESCE(m.credit, 0)
-                      ELSE COALESCE(m.credit, 0) - COALESCE(m.debit, 0)
-                 END)::text AS amount
-         FROM finance.accounts a
-         LEFT JOIN movements m ON m.account_id = a.id
-         WHERE a.is_active = true
-         ORDER BY a.code`,
-        [query.asOf],
-      );
-      const totals = await client.query(
-        `WITH movements AS (
-           SELECT l.account_id, sum(l.debit) AS debit, sum(l.credit) AS credit
-           FROM finance.journal_lines l
-           JOIN finance.journal_entries e
-             ON e.tenant_id = l.tenant_id
-            AND e.id = l.entry_id
-            AND e.business_date <= $1
-           GROUP BY l.account_id
-         ), amounts AS (
-           SELECT a.type,
-                  CASE WHEN a.type IN ('asset', 'expense')
-                        THEN COALESCE(m.debit, 0) - COALESCE(m.credit, 0)
-                        ELSE COALESCE(m.credit, 0) - COALESCE(m.debit, 0)
-                   END AS amount
-           FROM finance.accounts a
-           LEFT JOIN movements m ON m.account_id = a.id
-           WHERE a.is_active = true
-         )
-         SELECT COALESCE(sum(CASE WHEN type = 'asset' THEN amount END), 0)::text AS assets,
-                COALESCE(sum(CASE WHEN type = 'liability' THEN amount END), 0)::text AS liabilities,
-                COALESCE(sum(CASE WHEN type = 'equity' THEN amount END), 0)::text AS equity,
-                (COALESCE(sum(CASE WHEN type = 'revenue' THEN amount END), 0)
-                 - COALESCE(sum(CASE WHEN type = 'expense' THEN amount END), 0))::text AS current_earnings,
-                (COALESCE(sum(CASE WHEN type = 'liability' THEN amount END), 0)
-                 + COALESCE(sum(CASE WHEN type = 'equity' THEN amount END), 0)
-                 + COALESCE(sum(CASE WHEN type = 'revenue' THEN amount END), 0)
-                 - COALESCE(sum(CASE WHEN type = 'expense' THEN amount END), 0))::text AS liabilities_and_equity
-         FROM amounts`,
-        [query.asOf],
-      );
-      const total = totals.rows[0] ?? {};
-      const assets = total.assets ?? '0';
-      const liabilitiesAndEquity = total.liabilities_and_equity ?? '0';
-      return balanceSheetSchema.parse({
-        asOf: query.asOf,
-        currency: auth.baseCurrency,
-        assets: rows.rows.filter((row) => row.type === 'asset').map(mapStatementRow),
-        liabilities: rows.rows.filter((row) => row.type === 'liability').map(mapStatementRow),
-        equity: rows.rows.filter((row) => row.type === 'equity').map(mapStatementRow),
-        currentEarnings: total.current_earnings ?? '0',
-        totals: {
-          assets,
-          liabilities: total.liabilities ?? '0',
-          equity: total.equity ?? '0',
-          liabilitiesAndEquity,
+  async recordRate(auth: AuthContext, input: RateInput, key: string | undefined, correlationId: string) {
+    this.requireIdempotencyKey(key);
+    if (
+      input.currency === auth.baseCurrency ||
+      !Intl.supportedValuesOf('currency').includes(input.currency)
+    ) {
+      throw new DomainError(400, 'INVALID_REPORTING_CURRENCY', 'Choose a supported foreign currency.');
+    }
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) =>
+      idempotent(
+        client,
+        {
+          tenantId: auth.tenantId,
+          actorId: auth.userId,
+          key,
+          hash: hashRequest({
+            method: 'POST',
+            path: '/api/v1/reports/rates',
+            tenantId: auth.tenantId,
+            body: input,
+          }),
         },
-        balanced: compareMoney(assets, liabilitiesAndEquity) === 0,
-      });
-    });
+        async () => {
+          const result = await client.query(
+            'SELECT finance.record_reporting_rate($1,$2,$3,$4,$5,$6,$7) AS id',
+            [
+              auth.tenantId,
+              auth.userId,
+              input.currency,
+              input.effectiveFrom,
+              input.rate,
+              input.source,
+              correlationId,
+            ],
+          );
+          const saved = await client.query(`SELECT ${rateColumns} FROM finance.reporting_rates WHERE id=$1`, [
+            result.rows[0].id,
+          ]);
+          return reportingRateSchema.parse(saved.rows[0]);
+        },
+        (v) => reportingRateSchema.parse(v),
+      ),
+    ).catch(mapDatabaseError);
+  }
+
+  async getProfitAndLoss(auth: AuthContext, query: ProfitAndLossQuery) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) =>
+      profitAndLossSchema.parse(await statement(client, auth, query.to, query.currency, query.from)),
+    );
+  }
+
+  async getBalanceSheet(auth: AuthContext, query: BalanceSheetQuery) {
+    return withTenantTransaction(this.pool, auth.tenantId, async (client) =>
+      balanceSheetSchema.parse(await statement(client, auth, query.asOf, query.currency)),
+    );
   }
 
   private async executePost(
@@ -561,12 +517,14 @@ export class FinanceService {
         input.businessDate,
         input.description,
         input.currency,
-        JSON.stringify(input.lines.map((line) => ({
-          account_id: line.accountId,
-          debit: line.debit,
-          credit: line.credit,
-          description: line.description ?? null,
-        }))),
+        JSON.stringify(
+          input.lines.map((line) => ({
+            account_id: line.accountId,
+            debit: line.debit,
+            credit: line.credit,
+            description: line.description ?? null,
+          })),
+        ),
         input.reversesEntryId,
         input.reason,
         input.correlationId,
@@ -596,16 +554,6 @@ function mapPeriod(row: Record<string, unknown>) {
     status: row.status,
     createdAt: toIsoTimestamp(row.created_at),
   });
-}
-
-function mapStatementRow(row: Record<string, unknown>) {
-  return {
-    accountId: row.id,
-    code: row.code,
-    name: row.name,
-    type: row.type,
-    amount: row.amount,
-  };
 }
 
 function toIsoDate(value: unknown): string {

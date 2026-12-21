@@ -178,13 +178,13 @@ The integration suite starts a real PostgreSQL 18.7 instance and exercises tenan
 
 ## Local upgrade
 
-Read [the release and recovery guide](docs/release-controls.md) before upgrading. The desktop launcher migrates its database on startup. Back up the stopped installation first. Migrations 017–020 add customer credit controls, mixed-rate invoices, domestic GST register fields and independent order approval.
+Read [the release and recovery guide](docs/release-controls.md) before upgrading. The desktop launcher migrates its database on startup. Back up the stopped installation first. Migrations 017–020 add customer credit controls, mixed-rate invoices, domestic GST register fields and independent order approval. Migration 021 adds the exchange rate history for management reports.
 
 ## Current status and roadmap
 
 **Implemented:** financial spine, inventory, procurement, sales, returns/notes, taxes, treasury, year-end, master-data maintenance, Phase A hardening and the first UI convergence pass.
 
-**Next:** GST filing and special supply rules, expanded register search, cross-module drill-downs, accessible browser coverage and foreign-currency settlement. The current conversion tool is for management reporting only.
+**Next:** GST filing and special supply rules, expanded register search, cross-module drill-downs, accessible browser coverage and foreign-currency settlement. See [multi-currency management reports](docs/reporting-currencies.md) for effective-dated rates, revised statements and exports.
 
 See the [product review](docs/product-review.md) and [verification record](docs/verification.md) for the detailed analysis and evidence.
 

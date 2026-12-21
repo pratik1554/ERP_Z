@@ -103,12 +103,12 @@ try {
     .filter({ hasText: 'Print / PDF' });
   await first.getByText('Print / PDF').click();
   await button('Print or save PDF').waitFor();
-  await page.emulateMedia({media:'print'});
+  await page.emulateMedia({ media: 'print' });
   assert(await page.locator('.invoice-copy').isVisible());
   assert.match(await page.locator('.invoice-copy').innerText(), /Commissioning/);
-  assert.equal(await button('Sales').count(),0);
+  assert.equal(await button('Sales').count(), 0);
   assert((await page.pdf({ format: 'A4' })).length > 5000);
-  await page.emulateMedia({media:'screen'});
+  await page.emulateMedia({ media: 'screen' });
   await page.keyboard.press('Escape');
   await first.getByText('Record receipt').click();
   await page.getByPlaceholder('Select cash/bank account').click();
@@ -121,15 +121,46 @@ try {
   await button('Post receipt').click();
   assert.equal((await paid).status(), 201);
   await first.waitFor({ state: 'detached' });
+  for (const [name, heading] of [
+    ['Ledger', 'Trial balance'],
+    ['Inventory', 'Stock balances'],
+    ['Procurement', 'Purchase orders'],
+    ['Banking & Treasury', 'Cash and bank ledger'],
+  ]) {
+    await button(name).click();
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+  }
   await button('Reports').click();
   await page.getByText('Financial overview', { exact: true }).waitFor();
+  await page.getByLabel('From', { exact: true }).filter({ visible: true }).fill('2026-01-01');
+  await page.getByLabel('To', { exact: true }).filter({ visible: true }).fill('2026-12-31');
+  await button('Run').first().click();
+  await page.getByLabel('As of', { exact: true }).filter({ visible: true }).fill('2026-12-31');
+  await button('Run').last().click();
+  await button('Exchange rates').click();
+  await page.getByLabel('Target currency', { exact: true }).filter({ visible: true }).fill('USD');
+  await page.getByRole('option', { name: 'USD', exact: true }).click();
+  await page.getByLabel('Effective from').fill('2026-01-01');
+  await page.getByLabel('USD per 1 INR').fill('0.0125');
+  await page.getByLabel('Rate source').fill('Browser fixture');
+  await button('Save rate').click();
+  await page.getByRole('heading', { name: 'Profit and loss · USD' }).waitFor();
+  await page.getByRole('heading', { name: 'Balance sheet · USD' }).waitFor();
+  await page.getByText('USD 13.000000', { exact: true }).first().waitFor();
   const file = page.waitForEvent('download');
   await button('Export summary CSV').click();
   assert.match((await file).suggestedFilename(), /^profit-loss-/);
+  const balanceExport = page.waitForEvent('download');
+  await button('Export balance sheet CSV').click();
+  assert.match((await balanceExport).suggestedFilename(), /^balance-sheet-USD-/);
   await button('Taxes').click();
   await button('Export tax register CSV').waitFor();
   await button('Sign out').click();
   await button('Auditor').click();
+  await button('Reports').click();
+  await button('Exchange rates').click();
+  await page.getByRole('cell', { name: 'Browser fixture', exact: true }).waitFor();
+  assert.equal(await button('Save rate').count(), 0);
   await button('Sales').click();
   await page.getByLabel('Outstanding only').waitFor();
   assert.equal(await button('Post invoice').count(), 0);

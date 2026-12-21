@@ -1,6 +1,6 @@
 # ERP_Z release and recovery guide
 
-This change targets the local checkout at `12b55f0`. Migrations 017–020 and the matching API and web bundles belong together. Keep the previous release and a verified pre-upgrade backup. All examples below assume the repository root.
+This change targets the local checkout at `12b55f0` and the reporting update based on `c578253`. Migrations 017–021 and the matching API and web bundles belong together. Keep the previous release and a verified pre-upgrade backup. All examples below assume the repository root.
 
 ## Before opening the updated desktop app
 
@@ -10,8 +10,8 @@ The Windows launcher calls migrations at startup. Build the backup utility befor
 pnpm install --frozen-lockfile
 pnpm build:packages
 pnpm local:stop
-pnpm local:backup E:\ERP-backups\before-020
-pnpm local:restore E:\ERP-backups\before-020 E:\ERP-recovery\drill-020
+pnpm local:backup E:\ERP-backups\before-021
+pnpm local:restore E:\ERP-backups\before-021 E:\ERP-recovery\drill-021
 ```
 
 The backup command copies the stopped local PostgreSQL 18 cluster and installation key from the current Windows user's ERP-Financial-Control directory. It rejects a running cluster, external tablespaces and existing destinations. It compares SHA-256 digests of the source and copied tree. Restore checks the manifest before copying to an empty, newly created directory. Neither command swaps the live installation. Treat a failed copy as unusable. Keep a separately protected copy of the digest and restrict access to the key. The checksum detects accidental corruption. It does not authenticate an archive against malicious changes.
@@ -42,7 +42,7 @@ Rehearse migrations on a restored staging copy. For a managed deployment use `pn
 - **Sales.** Search each register by number. Invoice search also accepts the customer name or code. Use Outstanding only before recording a receipt. The shipment list identifies posted invoices independently of the current invoice page. Print / PDF opens a customer account copy with current contact data. This is unsuitable as a legally archived original.
 - **Purchases.** Search supplier invoices by reference, number, name or code and filter for unpaid balances.
 - **Sales import.** CSV and XLSX support up to 100 lines and 1 MB. Use columns `SKU,Description,Quantity,Unit price`. Leave SKU blank for service lines. Unknown SKUs fail before replacement. Confirm the draft and inspect the amounts before posting. CSV exports escape potential spreadsheet formulas.
-- **Reports.** The overview shows revenue, expenses and net income. The CSV includes account detail. A manually supplied rate translates the displayed totals for comparison, with six-place rounding. There is no foreign-currency subledger, exchange revaluation or FX settlement.
+- **Reports.** The overview shows revenue, expenses and net income. The CSV includes account detail. Administrators maintain dated rates for [multi-currency reporting](reporting-currencies.md). The income statement uses posting dates and the balance sheet uses its closing date. Both exports include rate history used in that run. There is no foreign-currency subledger, exchange revaluation or FX settlement.
 
 ## Tax scope
 

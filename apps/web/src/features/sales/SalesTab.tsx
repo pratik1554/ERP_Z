@@ -1,401 +1,46 @@
-import { readLines } from './orderImport';
-import { downloadCsv } from '../../utils/csv';
-import { InvoicePrint } from './InvoicePrint';
-import { RegisterControls, useRegister } from './RegisterControls';
-import { useState } from 'react';
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Divider,
-  Group,
-  Modal,
-  Select,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  Title,
-} from '@mantine/core';
-import { notifications } from '@mantine/notifications';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  cancelInvoiceRequestSchema,
-  createCustomerRequestSchema,
-  createSalesOrderRequestSchema,
-  createShipmentRequestSchema,
-  type CreateCustomerReceiptRequest,
-  type CreateCustomerRequest,
-  type CreateInvoiceRequest,
-  type CreateSalesOrderRequest,
-  type CreateShipmentRequest,
-  type Customer,
-  type Invoice,
-  type Item,
-  type SalesOrder,
-  type SalesOrderStatus,
-  type TenantRole,
-  type Warehouse,
-} from '@erp/contracts';
-import { CreateInvoiceForm, CreateCustomerReceiptForm, CancelInvoiceModal } from './BillingForms';
-import { formatDecimal } from './decimal';
-import { api, errorMessage } from '../../api/client';
-import { usePostingKey } from '../../utils/idempotency';
-import { today, yearEnd } from '../../utils/dates';
-
-function isPositiveDecimal(value: string): boolean {
-  return /[1-9]/.test(value);
-}
-
-interface SalesLineDraft {
-  itemId: string;
-  description: string;
-  quantity: string;
-  unitPrice: string;
-}
-
-function emptySalesLine(): SalesLineDraft {
-  return { itemId: '', description: '', quantity: '1', unitPrice: '0' };
-}
+import { RegisterControls } from './RegisterControls';
+import { Alert, Badge, Button, Card, Divider, Group, Stack, Table, Text, Title } from '@mantine/core';
+import { type SalesOrderStatus, type TenantRole } from '@erp/contracts';
+import { CancelInvoiceModal } from './BillingForms';
+import { errorMessage } from '../../api/client';
+import { formatDecimal } from '../../utils/decimal';
+import { CreateSalesOrderForm } from './OrderForm';
+import { CreateCustomerForm } from './CustomerForm';
+import { ShipOrderModal, CancelOrderModal } from './ShippingDialogs';
+import { useSalesWorkspace } from './useSalesWorkspace';
+import { BillingRegister } from './BillingRegister';
+import { ReceivablesAging } from './ReceivablesAging';
 
 export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRole }) {
-  const queryClient = useQueryClient();
-  const canWrite = role === 'tenant_admin' || role === 'accountant';
-  const [shipTarget, setShipTarget] = useState<SalesOrder>();
-  const [cancelTarget, setCancelTarget] = useState<SalesOrder>();
-  const [cancelInvoiceTarget, setCancelInvoiceTarget] = useState<Invoice>();
-  const [receiptInvoiceId, setReceiptInvoiceId] = useState('');
-  const [agingAsOf, setAgingAsOf] = useState(yearEnd);
-
-  const invalidateSales = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['sales-customers'] }),
-      queryClient.invalidateQueries({ queryKey: ['sales-orders'] }),
-      queryClient.invalidateQueries({ queryKey: ['sales-shipments'] }),
-      queryClient.invalidateQueries({ queryKey: ['sales-invoices'] }),
-      queryClient.invalidateQueries({ queryKey: ['tax-report'] }),
-      queryClient.invalidateQueries({ queryKey: ['sales-customer-receipts'] }),
-      queryClient.invalidateQueries({ queryKey: ['sales-ar-aging'] }),
-      queryClient.invalidateQueries({ queryKey: ['trial-balance'] }),
-      queryClient.invalidateQueries({ queryKey: ['journals'] }),
-      queryClient.invalidateQueries({ queryKey: ['inventory-balances'] }),
-      queryClient.invalidateQueries({ queryKey: ['inventory-entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['profit-and-loss'] }),
-      queryClient.invalidateQueries({ queryKey: ['balance-sheet'] }),
-      queryClient.invalidateQueries({ queryKey: ['audit-events'] }),
-      queryClient.invalidateQueries({ queryKey: ['adjustment-sources'] }),
-    ]);
-  };
-
-  const customersQuery = useQuery({
-    queryKey: ['sales-customers', tenantId],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/sales/customers');
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const ordersRegister = useRegister();
-  const ordersQuery = useQuery({
-    queryKey: ['sales-orders', tenantId, ordersRegister.filter],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/sales/sales-orders', {
-        params: { query: { ...ordersRegister.query } },
-      });
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const shipmentsRegister = useRegister();
-  const shipmentsQuery = useQuery({
-    queryKey: ['sales-shipments', tenantId, shipmentsRegister.filter],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/sales/shipments', {
-        params: { query: { ...shipmentsRegister.query, unbilled: shipmentsRegister.filter.onlyOpen ? 'yes' : 'no' } },
-      });
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const invoicesRegister = useRegister();
-  const invoicesQuery = useQuery({
-    queryKey: ['sales-invoices', tenantId, invoicesRegister.filter],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/sales/invoices', {
-        params: { query: { ...invoicesRegister.query, outstanding: invoicesRegister.filter.onlyOpen ? 'yes' : 'no' } },
-      });
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const receiptsRegister = useRegister();
-  const receiptsQuery = useQuery({
-    queryKey: ['sales-customer-receipts', tenantId, receiptsRegister.filter],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/sales/customer-receipts', {
-        params: { query: { ...receiptsRegister.query } },
-      });
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const agingQuery = useQuery({
-    queryKey: ['sales-ar-aging', tenantId, agingAsOf],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/sales/ar-aging', {
-        params: { query: { asOf: agingAsOf } },
-      });
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const accountsQuery = useQuery({
-    queryKey: ['accounts', tenantId],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/accounts');
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const itemsQuery = useQuery({
-    queryKey: ['inventory-items', tenantId],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/inventory/items');
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const warehousesQuery = useQuery({
-    queryKey: ['inventory-warehouses', tenantId],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/inventory/warehouses');
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  const customerKey = usePostingKey();
-  const orderKey = usePostingKey();
-  const approveKey = usePostingKey();
-  const cancelKey = usePostingKey();
-  const shipKey = usePostingKey();
-  const invoiceKey = usePostingKey();
-  const receiptKey = usePostingKey();
-  const cancelInvoiceKey = usePostingKey();
-
-  const createCustomerMutation = useMutation({
-    mutationFn: async (input: CreateCustomerRequest) => {
-      const { data, error } = await api.POST('/sales/customers', {
-        params: { header: { 'Idempotency-Key': customerKey.current() } },
-        body: input,
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (created) => {
-      customerKey.rotate();
-      await invalidateSales();
-      notifications.show({
-        color: 'green',
-        title: 'Customer created',
-        message: `${created.code} — ${created.name}`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Customer creation failed', message: errorMessage(error) });
-    },
-  });
-
-  const createOrderMutation = useMutation({
-    mutationFn: async (input: CreateSalesOrderRequest) => {
-      const { data, error } = await api.POST('/sales/sales-orders', {
-        params: { header: { 'Idempotency-Key': orderKey.current() } },
-        body: input,
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (data) => {
-      orderKey.rotate();
-      await invalidateSales();
-      notifications.show({
-        color: 'green',
-        title: data.idempotentReplay ? 'Sales order replayed' : 'Sales order created',
-        message: `Order ${data.order.fiscalYear}-${data.order.orderNumber} saved as draft`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Order creation failed', message: errorMessage(error) });
-    },
-  });
-
-  const approveMutation = useMutation({
-    mutationFn: async (orderId: string) => {
-      const { data, error } = await api.POST('/sales/sales-orders/{id}/approve', {
-        params: { path: { id: orderId }, header: { 'Idempotency-Key': approveKey.current() } },
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (order) => {
-      approveKey.rotate();
-      await invalidateSales();
-      notifications.show({
-        color: 'green',
-        title: 'Sales order approved',
-        message: `Order ${order.fiscalYear}-${order.orderNumber} can now be shipped`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Approval failed', message: errorMessage(error) });
-    },
-  });
-
-  const cancelMutation = useMutation({
-    mutationFn: async (input: { orderId: string; reason: string }) => {
-      const { data, error } = await api.POST('/sales/sales-orders/{id}/cancel', {
-        params: { path: { id: input.orderId }, header: { 'Idempotency-Key': cancelKey.current() } },
-        body: { reason: input.reason },
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (order) => {
-      cancelKey.rotate();
-      setCancelTarget(undefined);
-      await invalidateSales();
-      notifications.show({
-        color: 'orange',
-        title: 'Sales order cancelled',
-        message: `Order ${order.fiscalYear}-${order.orderNumber} was cancelled`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Cancellation failed', message: errorMessage(error) });
-    },
-  });
-
-  const shipMutation = useMutation({
-    mutationFn: async (input: { orderId: string; shipment: CreateShipmentRequest }) => {
-      const { data, error } = await api.POST('/sales/sales-orders/{id}/shipments', {
-        params: {
-          path: { id: input.orderId },
-          header: { 'Idempotency-Key': shipKey.current() },
-        },
-        body: input.shipment,
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (data) => {
-      shipKey.rotate();
-      setShipTarget(undefined);
-      await invalidateSales();
-      notifications.show({
-        color: 'green',
-        title: data.idempotentReplay ? 'Shipment replayed' : 'Shipment posted',
-        message: `Shipment ${data.shipment.fiscalYear}-${data.shipment.shipmentNumber}; order is ${data.orderStatus.replace('_', ' ')}`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Shipment failed', message: errorMessage(error) });
-    },
-  });
-
-  const createInvoiceMutation = useMutation({
-    mutationFn: async (input: CreateInvoiceRequest) => {
-      const { data, error } = await api.POST('/sales/invoices', {
-        params: { header: { 'Idempotency-Key': invoiceKey.current() } },
-        body: { shipmentId:input.shipmentId, businessDate:input.businessDate,dueDate:input.dueDate,
-          taxCodeId: input.taxCodeId ?? null, ...(input.gst?{gst:input.gst}:{}),
-          ...(input.lineTaxes?{lineTaxes:input.lineTaxes}:{}) },
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (data) => {
-      invoiceKey.rotate();
-      await invalidateSales();
-      notifications.show({
-        color: 'green',
-        title: data.idempotentReplay ? 'Invoice replayed' : 'Invoice posted',
-        message: `Invoice ${data.invoice.fiscalYear}-${data.invoice.invoiceNumber} for ${formatDecimal(data.invoice.totalAmount)} ${data.invoice.currency}`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Invoice failed', message: errorMessage(error) });
-    },
-  });
-
-  const createReceiptMutation = useMutation({
-    mutationFn: async (input: CreateCustomerReceiptRequest) => {
-      const { data, error } = await api.POST('/sales/customer-receipts', {
-        params: { header: { 'Idempotency-Key': receiptKey.current() } },
-        body: input,
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (data) => {
-      receiptKey.rotate();
-      await invalidateSales();
-      notifications.show({
-        color: 'green',
-        title: data.idempotentReplay ? 'Customer receipt replayed' : 'Customer receipt posted',
-        message: `Receipt ${data.receipt.fiscalYear}-${data.receipt.receiptNumber}; outstanding ${formatDecimal(data.invoiceOutstandingAmount)}`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Customer receipt failed', message: errorMessage(error) });
-    },
-  });
-
-  const cancelInvoiceMutation = useMutation({
-    mutationFn: async (input: { invoiceId: string; businessDate: string; reason: string }) => {
-      const parsed = cancelInvoiceRequestSchema.parse(input);
-      const { data, error } = await api.POST('/sales/invoices/{id}/cancel', {
-        params: { path: { id: input.invoiceId }, header: { 'Idempotency-Key': cancelInvoiceKey.current() } },
-        body: { businessDate: parsed.businessDate, reason: parsed.reason },
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: async (invoice) => {
-      cancelInvoiceKey.rotate();
-      setCancelInvoiceTarget(undefined);
-      await invalidateSales();
-      notifications.show({
-        color: 'orange',
-        title: 'Invoice cancelled',
-        message: `Invoice ${invoice.fiscalYear}-${invoice.invoiceNumber} was reversed and cancelled`,
-      });
-    },
-    onError: (error) => {
-      notifications.show({ color: 'red', title: 'Invoice cancellation failed', message: errorMessage(error) });
-    },
-  });
-
-  const customers = customersQuery.data ?? [];
-  const orders = ordersQuery.data ?? [];
-  const shipments = shipmentsQuery.data ?? [];
-  const invoices = invoicesQuery.data ?? [];
-  const receipts = receiptsQuery.data ?? [];
-  const aging = agingQuery.data ?? [];
-  const accounts = accountsQuery.data ?? [];
-  const items = itemsQuery.data ?? [];
-  const warehouses = warehousesQuery.data ?? [];
-  const invoiceById = new Map(invoices.map((invoice) => [invoice.id, invoice]));
-  const customerById = new Map(customers.map((customer) => [customer.id, customer]));
-  const orderById = new Map(orders.map((order) => [order.id, order]));
+  const {
+    billing,
+    receivables,
+    canWrite,
+    shipTarget,
+    setShipTarget,
+    cancelTarget,
+    setCancelTarget,
+    cancelInvoiceTarget,
+    setCancelInvoiceTarget,
+    customersQuery,
+    ordersRegister,
+    ordersQuery,
+    shipmentsRegister,
+    shipmentsQuery,
+    createCustomerMutation,
+    createOrderMutation,
+    approveMutation,
+    cancelMutation,
+    shipMutation,
+    cancelInvoiceMutation,
+    customers,
+    orders,
+    shipments,
+    items,
+    warehouses,
+    customerById,
+    orderById,
+  } = useSalesWorkspace(tenantId, role);
 
   return (
     <Stack>
@@ -403,7 +48,8 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
         <Card withBorder shadow="xs">
           <Title order={3}>Create sales order</Title>
           <Text size="sm" c="dimmed">
-            Orders are saved as drafts and must be approved before shipment. Creation and shipment postings are idempotent and audited.
+            Orders are saved as drafts and must be approved before shipment. Creation and shipment postings
+            are idempotent and audited.
           </Text>
           <Divider my="sm" />
           {customers.length === 0 ? (
@@ -429,7 +75,9 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
         <Group justify="space-between">
           <div>
             <Title order={3}>Sales orders</Title>
-            <Text size="sm" c="dimmed">Most recent 25 orders across draft, approved, shipped and cancelled states.</Text>
+            <Text size="sm" c="dimmed">
+              Most recent 25 orders across draft, approved, shipped and cancelled states.
+            </Text>
           </div>
           <Button
             variant="light"
@@ -462,21 +110,34 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                 return (
                   <Table.Tr key={order.id}>
                     <Table.Td>
-                      <Text size="sm" fw={600}>{order.fiscalYear}-{order.orderNumber}</Text>
-                      <Text size="xs" c="dimmed">Expected {order.expectedDate ?? '—'}</Text>
+                      <Text size="sm" fw={600}>
+                        {order.fiscalYear}-{order.orderNumber}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        Expected {order.expectedDate ?? '—'}
+                      </Text>
                     </Table.Td>
                     <Table.Td>{order.businessDate}</Table.Td>
-                    <Table.Td>{customer ? `${customer.code} — ${customer.name}` : order.customerId.slice(0, 8)}</Table.Td>
-                    <Table.Td><OrderStatusBadge status={order.status} /></Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(order.totalAmount)} {order.currency}</Table.Td>
+                    <Table.Td>
+                      {customer ? `${customer.code} — ${customer.name}` : order.customerId.slice(0, 8)}
+                    </Table.Td>
+                    <Table.Td>
+                      <OrderStatusBadge status={order.status} />
+                    </Table.Td>
+                    <Table.Td className="numeric-cell">
+                      {formatDecimal(order.totalAmount)} {order.currency}
+                    </Table.Td>
                     <Table.Td>
                       <Stack gap={2}>
                         {order.lines.map((line) => (
                           <Text size="xs" key={line.id}>
-                            {line.description}: {formatDecimal(line.shippedQuantity)} / {formatDecimal(line.quantity)} shipped
+                            {line.description}: {formatDecimal(line.shippedQuantity)} /{' '}
+                            {formatDecimal(line.quantity)} shipped
                           </Text>
                         ))}
-                        <Text size="xs" c="dimmed">{order.description}</Text>
+                        <Text size="xs" c="dimmed">
+                          {order.description}
+                        </Text>
                       </Stack>
                     </Table.Td>
                     {canWrite ? (
@@ -548,7 +209,11 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                     <Table.Td>{customer.code}</Table.Td>
                     <Table.Td>
                       <Text size="sm">{customer.name}</Text>
-                      {customer.email ? <Text size="xs" c="dimmed">{customer.email}</Text> : null}
+                      {customer.email ? (
+                        <Text size="xs" c="dimmed">
+                          {customer.email}
+                        </Text>
+                      ) : null}
                     </Table.Td>
                     <Table.Td>{customer.paymentTermsDays} days</Table.Td>
                     <Table.Td>
@@ -561,7 +226,9 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
               </Table.Tbody>
             </Table>
           ) : (
-            <Text c="dimmed">{customersQuery.isLoading ? 'Loading customers…' : 'No customers defined.'}</Text>
+            <Text c="dimmed">
+              {customersQuery.isLoading ? 'Loading customers…' : 'No customers defined.'}
+            </Text>
           )}
           {canWrite ? (
             <>
@@ -580,7 +247,9 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
           <Group justify="space-between">
             <div>
               <Title order={3}>Shipments</Title>
-              <Text size="sm" c="dimmed">Most recent 25 shipments. Warehouse lines issue stock automatically.</Text>
+              <Text size="sm" c="dimmed">
+                Most recent 25 shipments. Warehouse lines issue stock automatically.
+              </Text>
             </div>
             <Button
               variant="light"
@@ -592,8 +261,13 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
             </Button>
           </Group>
           <Divider my="sm" />
-          <RegisterControls label="Shipment number" register={shipmentsRegister} count={shipments.length} openLabel="Unbilled only" />
-        {shipmentsQuery.error ? <Alert color="red">{errorMessage(shipmentsQuery.error)}</Alert> : null}
+          <RegisterControls
+            label="Shipment number"
+            register={shipmentsRegister}
+            count={shipments.length}
+            openLabel="Unbilled only"
+          />
+          {shipmentsQuery.error ? <Alert color="red">{errorMessage(shipmentsQuery.error)}</Alert> : null}
           {shipments.length > 0 ? (
             <Table withTableBorder striped highlightOnHover>
               <Table.Thead>
@@ -609,7 +283,9 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                   const order = orderById.get(shipment.orderId);
                   return (
                     <Table.Tr key={shipment.id}>
-                      <Table.Td>{shipment.fiscalYear}-{shipment.shipmentNumber}</Table.Td>
+                      <Table.Td>
+                        {shipment.fiscalYear}-{shipment.shipmentNumber}
+                      </Table.Td>
                       <Table.Td>{shipment.businessDate}</Table.Td>
                       <Table.Td>
                         {order ? `${order.fiscalYear}-${order.orderNumber}` : shipment.orderId.slice(0, 8)}
@@ -618,10 +294,15 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                         <Stack gap={2}>
                           {shipment.lines.map((line) => (
                             <Text size="xs" key={line.id}>
-                              {line.description}: {formatDecimal(line.quantity)} @ {formatDecimal(line.unitPrice)}
+                              {line.description}: {formatDecimal(line.quantity)} @{' '}
+                              {formatDecimal(line.unitPrice)}
                             </Text>
                           ))}
-                          {shipment.notes ? <Text size="xs" c="dimmed">{shipment.notes}</Text> : null}
+                          {shipment.notes ? (
+                            <Text size="xs" c="dimmed">
+                              {shipment.notes}
+                            </Text>
+                          ) : null}
                         </Stack>
                       </Table.Td>
                     </Table.Tr>
@@ -637,222 +318,8 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
         </Card>
       </div>
 
-      <Card withBorder shadow="xs">
-        <Group justify="space-between">
-          <div>
-            <Title order={3}>Invoices and customer receipts</Title>
-            <Text size="sm" c="dimmed">
-              Invoicing a shipment posts debit receivables / credit revenue. Receipts post debit cash or bank / credit receivables.
-            </Text>
-          </div>
-          <Button
-            variant="light"
-            size="xs"
-            loading={invoicesQuery.isFetching}
-            onClick={() => void invoicesQuery.refetch()}
-          >
-            Refresh
-          </Button>
-        </Group>
-        <Divider my="sm" />
-        <RegisterControls label="Invoice number or customer" register={invoicesRegister} count={invoices.length} openLabel="Outstanding only" />
-        {invoicesQuery.error ? <Alert color="red">{errorMessage(invoicesQuery.error)}</Alert> : null}
-        {invoices.length > 0 ? (
-          <Table withTableBorder striped highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Invoice</Table.Th>
-                <Table.Th>Customer</Table.Th>
-                <Table.Th>Due</Table.Th>
-                <Table.Th>Status</Table.Th>
-                <Table.Th className="numeric-cell">Total</Table.Th>
-                <Table.Th className="numeric-cell">Paid</Table.Th>
-                <Table.Th className="numeric-cell">Outstanding</Table.Th>
-                {canWrite ? <Table.Th>Actions</Table.Th> : null}
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {invoices.map((invoice) => {
-                const customer = customerById.get(invoice.customerId);
-                return (
-                  <Table.Tr key={invoice.id}>
-                    <Table.Td>
-                      <Text size="sm" fw={600}>{invoice.fiscalYear}-{invoice.invoiceNumber}</Text>
-                      <Text size="xs" c="dimmed">{invoice.businessDate}</Text>
-                      {customer && <InvoicePrint invoice={invoice} customer={customer} tenantId={tenantId}/>}
-                    </Table.Td>
-                    <Table.Td>{customer ? `${customer.code} — ${customer.name}` : invoice.customerId.slice(0, 8)}</Table.Td>
-                    <Table.Td>{invoice.dueDate}</Table.Td>
-                    <Table.Td>
-                      <Badge color={invoice.status === 'posted' ? 'green' : 'red'} variant="light">
-                        {invoice.status}
-                      </Badge>
-                    </Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(invoice.totalAmount)} {invoice.currency}
-                      {invoice.taxCode && <Text size="xs" c="dimmed">{invoice.taxCode} {invoice.taxRate}% · Tax {formatDecimal(invoice.taxAmount)}</Text>}
-                    </Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(invoice.amountPaid)}</Table.Td>
-                    <Table.Td className="numeric-cell">
-                      {formatDecimal(invoice.amountOutstanding)}
-                      {isPositiveDecimal(invoice.amountAdjusted) && <Text size="xs">Credited {formatDecimal(invoice.amountAdjusted)}</Text>}
-                      {isPositiveDecimal(invoice.refundDue) && <Text size="xs" c="orange">Refund due {formatDecimal(invoice.refundDue)}</Text>}
-                    </Table.Td>
-                    {canWrite ? (
-                      <Table.Td>
-                        <Group gap="xs">
-                          {invoice.status === 'posted' && isPositiveDecimal(invoice.amountOutstanding) ? (
-                            <Button
-                              size="compact-xs"
-                              variant="light"
-                              color="green"
-                              onClick={() => setReceiptInvoiceId(invoice.id)}
-                            >
-                              Record receipt
-                            </Button>
-                          ) : null}
-                          {invoice.status === 'posted' && !isPositiveDecimal(invoice.amountPaid) && !isPositiveDecimal(invoice.amountAdjusted) ? (
-                            <Button
-                              size="compact-xs"
-                              variant="subtle"
-                              color="red"
-                              onClick={() => setCancelInvoiceTarget(invoice)}
-                            >
-                              Cancel
-                            </Button>
-                          ) : null}
-                        </Group>
-                      </Table.Td>
-                    ) : null}
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
-        ) : invoicesQuery.isLoading ? (
-          <Text>Loading invoices…</Text>
-        ) : (
-          <Text c="dimmed">No invoices on this page. Check the search and filters.</Text>
-        )}
-            <Divider my="sm" />
-            <Title order={4}>Customer receipts</Title>
-            <RegisterControls label="Receipt number" register={receiptsRegister} count={receipts.length} openLabel="" />
-            {receiptsQuery.error && <Alert color="red">{errorMessage(receiptsQuery.error)}</Alert>}
-        {receipts.length > 0 ? (
-          <>
-            <Table withTableBorder striped>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Receipt</Table.Th>
-                  <Table.Th>Date</Table.Th>
-                  <Table.Th>Invoice</Table.Th>
-                  <Table.Th>Reference</Table.Th>
-                  <Table.Th className="numeric-cell">Amount</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {receipts.map((receipt) => {
-                  const invoice = invoiceById.get(receipt.invoiceId);
-                  return (
-                    <Table.Tr key={receipt.id}>
-                      <Table.Td>{receipt.fiscalYear}-{receipt.receiptNumber}</Table.Td>
-                      <Table.Td>{receipt.businessDate}</Table.Td>
-                      <Table.Td>{invoice ? `${invoice.fiscalYear}-${invoice.invoiceNumber}` : receipt.invoiceId.slice(0, 8)}</Table.Td>
-                      <Table.Td>{receipt.reference ?? '—'}</Table.Td>
-                      <Table.Td className="numeric-cell">{formatDecimal(receipt.amount)}</Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </>
-        ) : null}
-        {canWrite ? (
-          <>
-            <Divider my="sm" />
-            <div className="workspace-grid">
-              <CreateInvoiceForm tenantId={tenantId} key={tenantId}
-                shipments={shipments.filter((shipment) => !shipment.billed && isPositiveDecimal(shipment.billableTotal ?? '0'))}
-                pending={createInvoiceMutation.isPending}
-                onSubmit={async (input) => {
-                  await createInvoiceMutation.mutateAsync(input);
-                }}
-              />
-              <CreateCustomerReceiptForm
-                key={receiptInvoiceId || 'no-invoice-selected'}
-                invoices={invoices.filter(
-                  (invoice) => invoice.status === 'posted' && isPositiveDecimal(invoice.amountOutstanding),
-                )}
-                accounts={accounts.filter((account) => account.isActive && account.type === 'asset' && !['1150', '1200', '1300'].includes(account.code))}
-                initialInvoiceId={receiptInvoiceId}
-                pending={createReceiptMutation.isPending}
-                onSubmit={async (input) => {
-                  await createReceiptMutation.mutateAsync(input);
-                }}
-              />
-            </div>
-          </>
-        ) : null}
-      </Card>
-
-      <Card withBorder shadow="xs">
-        <Group justify="space-between">
-          <div>
-            <Title order={3}>Accounts receivable aging</Title>
-            <Text size="sm" c="dimmed">Outstanding posted invoices by days past due as of the selected date.</Text>
-          </div>
-          <Group>
-            <TextInput
-              aria-label="Aging as of date"
-              type="date"
-              value={agingAsOf}
-              onChange={(event) => setAgingAsOf(event.currentTarget.value)}
-            />
-            <Button
-              variant="light"
-              size="xs"
-              loading={agingQuery.isFetching}
-              onClick={() => void agingQuery.refetch()}
-            >
-              Refresh
-            </Button>
-          </Group>
-        </Group>
-        <Divider my="sm" />
-        {agingQuery.error ? <Alert color="red">{errorMessage(agingQuery.error)}</Alert> : null}
-        {aging.length > 0 ? (
-          <Table withTableBorder striped highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Customer</Table.Th>
-                <Table.Th className="numeric-cell">Current</Table.Th>
-                <Table.Th className="numeric-cell">1–30</Table.Th>
-                <Table.Th className="numeric-cell">31–60</Table.Th>
-                <Table.Th className="numeric-cell">61–90</Table.Th>
-                <Table.Th className="numeric-cell">Over 90</Table.Th>
-                <Table.Th className="numeric-cell">Total</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {aging.map((row) => (
-                <Table.Tr key={row.customerId}>
-                  <Table.Td>{row.customerCode} — {row.customerName}</Table.Td>
-                  <Table.Td className="numeric-cell">{formatDecimal(row.currentAmount)}</Table.Td>
-                  <Table.Td className="numeric-cell">{formatDecimal(row.days1to30Amount)}</Table.Td>
-                  <Table.Td className="numeric-cell">{formatDecimal(row.days31to60Amount)}</Table.Td>
-                  <Table.Td className="numeric-cell">{formatDecimal(row.days61to90Amount)}</Table.Td>
-                  <Table.Td className="numeric-cell">{formatDecimal(row.over90Amount)}</Table.Td>
-                  <Table.Td className="numeric-cell">{formatDecimal(row.totalOutstanding)}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        ) : agingQuery.isLoading ? (
-          <Text>Loading aging…</Text>
-        ) : (
-          <Text c="dimmed">No outstanding receivables at {agingAsOf}.</Text>
-        )}
-      </Card>
-
+      <BillingRegister {...billing} />
+      <ReceivablesAging {...receivables} />
       <ShipOrderModal
         key={shipTarget?.id ?? 'ship-closed'}
         order={shipTarget}
@@ -891,510 +358,19 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
 }
 
 function OrderStatusBadge({ status }: { status: SalesOrderStatus }) {
-  const color = status === 'draft'
-    ? 'gray'
-    : status === 'approved'
-      ? 'blue'
-      : status === 'partially_shipped'
-        ? 'yellow'
-        : status === 'shipped'
-          ? 'green'
-          : 'red';
-  return <Badge color={color} variant="light">{status.replace('_', ' ')}</Badge>;
-}
-
-function CreateSalesOrderForm({
-  customers,
-  items,
-  pending,
-  onSubmit,
-}: {
-  customers: Customer[];
-  items: Item[];
-  pending: boolean;
-  onSubmit: (input: CreateSalesOrderRequest) => Promise<void>;
-}) {
-  const [customerId, setCustomerId] = useState('');
-  const [businessDate, setBusinessDate] = useState(today);
-  const [expectedDate, setExpectedDate] = useState('');
-  const [currency, setCurrency] = useState('INR');
-  const [description, setDescription] = useState('');
-  const [lines, setLines] = useState<SalesLineDraft[]>([emptySalesLine()]);
-  const [formError, setFormError] = useState<string>();
-
-  const customerOptions = customers.map((customer) => ({
-    value: customer.id,
-    label: `${customer.code} — ${customer.name}`,
-  }));
-  const itemOptions = items.map((item) => ({
-    value: item.id,
-    label: `${item.sku} — ${item.name}`,
-  }));
-
-  const updateLine = (index: number, patch: Partial<SalesLineDraft>) => {
-    setLines((current) => current.map((line, lineIndex) => (
-      lineIndex === index ? { ...line, ...patch } : line
-    )));
-  };
-
-  const submit = async () => {
-    setFormError(undefined);
-    if (!customerId) {
-      setFormError('Choose a customer');
-      return;
-    }
-    const parsed = createSalesOrderRequestSchema.safeParse({
-      customerId,
-      businessDate,
-      expectedDate: expectedDate.trim() ? expectedDate : null,
-      currency: currency.trim().toUpperCase(),
-      description: description.trim(),
-      lines: lines.map((line) => ({
-        itemId: line.itemId || null,
-        description: line.description.trim(),
-        quantity: line.quantity.trim(),
-        unitPrice: line.unitPrice.trim(),
-      })),
-    });
-    if (!parsed.success) {
-      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Sales order is invalid');
-      return;
-    }
-    try {
-      await onSubmit(parsed.data);
-      setDescription('');
-      setExpectedDate('');
-      setLines([emptySalesLine()]);
-    } catch {
-      // Notification already shown by the mutation.
-    }
-  };
-
+  const color =
+    status === 'draft'
+      ? 'gray'
+      : status === 'approved'
+        ? 'blue'
+        : status === 'partially_shipped'
+          ? 'yellow'
+          : status === 'shipped'
+            ? 'green'
+            : 'red';
   return (
-    <Stack gap="sm">
-      <div className="form-grid">
-        <Select
-          label="Customer"
-          placeholder="Select customer"
-          data={customerOptions}
-          value={customerId || null}
-          onChange={(value) => setCustomerId(value ?? '')}
-          searchable
-        />
-        <TextInput
-          label="Currency"
-          value={currency}
-          onChange={(event) => setCurrency(event.currentTarget.value)}
-          maxLength={3}
-        />
-        <TextInput
-          label="Order date"
-          type="date"
-          value={businessDate}
-          onChange={(event) => setBusinessDate(event.currentTarget.value)}
-        />
-        <TextInput
-          label="Expected date"
-          type="date"
-          value={expectedDate}
-          onChange={(event) => setExpectedDate(event.currentTarget.value)}
-        />
-        <TextInput
-          className="span-2"
-          label="Description"
-          value={description}
-          onChange={(event) => setDescription(event.currentTarget.value)}
-          placeholder="Finished goods order"
-        />
-      </div>
-
-      <Stack gap="xs">
-        <Group>
-          <Button size="xs" variant="default" onClick={()=>downloadCsv('order-lines',[
-            ['SKU','Description','Quantity','Unit price'],
-            ...lines.map(l=>[items.find(item=>item.id===l.itemId)?.sku??'',l.description,l.quantity,l.unitPrice])
-          ])}>Export lines CSV</Button>
-          <label>Import lines · CSV / XLSX
-            <input type="file" accept=".csv,.xlsx" disabled={pending} onChange={async e=>{
-              const file=e.currentTarget.files?.[0]; e.currentTarget.value='';
-              if(!file)return;
-              try{
-                const imported=await readLines(file,items);
-                if(window.confirm('Replace draft lines with '+imported.length+' imported lines for review?')){
-                  setLines(imported); setFormError(undefined);
-                }
-              } catch(error){setFormError(error instanceof Error?error.message:'Import failed');}
-            }}/>
-          </label>
-        </Group>
-        {lines.map((line, index) => (
-          <Card key={index} withBorder padding="xs" radius="sm">
-            <Group justify="space-between" mb={4}>
-              <Text size="xs" fw={600}>Line {index + 1}</Text>
-              {lines.length > 1 ? (
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  color="red"
-                  onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}
-                >
-                  Remove
-                </Button>
-              ) : null}
-            </Group>
-            <div className="form-grid">
-              <Select
-                label="Item (optional)"
-                description="Link an inventory item to enable automatic stock issues on shipment"
-                placeholder="Select item"
-                data={itemOptions}
-                value={line.itemId || null}
-                onChange={(value) => {
-                  const selected = items.find((item) => item.id === value);
-                  updateLine(index, {
-                    itemId: value ?? '',
-                    description: line.description || (selected ? `${selected.sku} — ${selected.name}` : ''),
-                  });
-                }}
-                searchable
-                clearable
-              />
-              <TextInput
-                label="Description"
-                value={line.description}
-                onChange={(event) => updateLine(index, { description: event.currentTarget.value })}
-                placeholder="Product or service description"
-              />
-              <TextInput
-                label="Quantity"
-                inputMode="decimal"
-                value={line.quantity}
-                onChange={(event) => updateLine(index, { quantity: event.currentTarget.value })}
-              />
-              <TextInput
-                label="Unit price"
-                inputMode="decimal"
-                value={line.unitPrice}
-                onChange={(event) => updateLine(index, { unitPrice: event.currentTarget.value })}
-              />
-            </div>
-          </Card>
-        ))}
-        {lines.length < 100 ? (
-          <Group>
-            <Button
-              size="compact-xs"
-              variant="light"
-              onClick={() => setLines((current) => [...current, emptySalesLine()])}
-            >
-              Add line
-            </Button>
-          </Group>
-        ) : null}
-      </Stack>
-
-      {formError ? <Alert color="red">{formError}</Alert> : null}
-      <div className="button-row">
-        <Button loading={pending} onClick={() => void submit()}>Create sales order</Button>
-        <Text size="sm" c="dimmed">Totals are rounded to 6 decimals and stored as decimal strings.</Text>
-      </div>
-    </Stack>
-  );
-}
-
-function CreateCustomerForm({
-  pending,
-  onSubmit,
-}: {
-  pending: boolean;
-  onSubmit: (input: CreateCustomerRequest) => Promise<void>;
-}) {
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [paymentTermsDays, setPaymentTermsDays] = useState('30');
-  const [formError, setFormError] = useState<string>();
-
-  const submit = async () => {
-    setFormError(undefined);
-    if (!/^\d+$/.test(paymentTermsDays.trim())) {
-      setFormError('Payment terms must be a whole number of days');
-      return;
-    }
-    const parsed = createCustomerRequestSchema.safeParse({
-      code,
-      name,
-      email: email.trim() ? email.trim() : null,
-      paymentTermsDays: Number(paymentTermsDays.trim()),
-    });
-    if (!parsed.success) {
-      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Customer is invalid');
-      return;
-    }
-    try {
-      await onSubmit(parsed.data);
-      setCode('');
-      setName('');
-      setEmail('');
-      setPaymentTermsDays('30');
-    } catch {
-      // Notification already shown by the mutation.
-    }
-  };
-
-  return (
-    <Stack gap="xs">
-      <div className="form-grid">
-        <TextInput
-          label="Code"
-          value={code}
-          onChange={(event) => setCode(event.currentTarget.value)}
-          placeholder="CUS-900"
-        />
-        <TextInput
-          label="Payment terms (days)"
-          inputMode="numeric"
-          value={paymentTermsDays}
-          onChange={(event) => setPaymentTermsDays(event.currentTarget.value)}
-        />
-        <TextInput
-          label="Name"
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
-          placeholder="Customer legal name"
-        />
-        <TextInput
-          label="Email"
-          type="email"
-          value={email}
-          onChange={(event) => setEmail(event.currentTarget.value)}
-          placeholder="Optional"
-        />
-      </div>
-      {formError ? <Alert color="red">{formError}</Alert> : null}
-      <div className="button-row">
-        <Button size="xs" loading={pending} onClick={() => void submit()}>Add customer</Button>
-      </div>
-    </Stack>
-  );
-}
-
-function ShipOrderModal({
-  order,
-  warehouses,
-  pending,
-  onSubmit,
-  onClose,
-}: {
-  order: SalesOrder | undefined;
-  warehouses: Warehouse[];
-  pending: boolean;
-  onSubmit: (input: CreateShipmentRequest) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [businessDate, setBusinessDate] = useState(today);
-  const [notes, setNotes] = useState('');
-  const [rows, setRows] = useState<Record<string, { quantity: string; warehouseId: string }>>({});
-  const [formError, setFormError] = useState<string>();
-
-  const warehouseOptions = warehouses
-    .filter((warehouse) => warehouse.isActive)
-    .map((warehouse) => ({
-      value: warehouse.id,
-      label: `${warehouse.code} — ${warehouse.name}`,
-    }));
-
-  const updateRow = (lineId: string, patch: Partial<{ quantity: string; warehouseId: string }>) => {
-    setRows((current) => ({
-      ...current,
-      [lineId]: {
-        quantity: current[lineId]?.quantity ?? '',
-        warehouseId: current[lineId]?.warehouseId ?? '',
-        ...patch,
-      },
-    }));
-  };
-
-  const submit = async () => {
-    if (!order) return;
-    setFormError(undefined);
-    const lines = order.lines
-      .map((line) => ({
-        line,
-        quantity: rows[line.id]?.quantity?.trim() ?? '',
-        warehouseId: rows[line.id]?.warehouseId ?? '',
-      }))
-      .filter(({ quantity }) => quantity.length > 0)
-      .map(({ line, quantity, warehouseId }) => ({
-        orderLineId: line.id,
-        quantity,
-        warehouseId: warehouseId || null,
-      }));
-    if (lines.length === 0) {
-      setFormError('Enter a quantity for at least one line');
-      return;
-    }
-    const parsed = createShipmentRequestSchema.safeParse({
-      businessDate,
-      notes: notes.trim() ? notes.trim() : null,
-      lines,
-    });
-    if (!parsed.success) {
-      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Shipment is invalid');
-      return;
-    }
-    try {
-      await onSubmit(parsed.data);
-    } catch {
-      // Notification already shown by the mutation.
-    }
-  };
-
-  return (
-    <Modal
-      opened={order !== undefined}
-      onClose={onClose}
-      title={order ? `Ship order ${order.fiscalYear}-${order.orderNumber}` : 'Ship sales order'}
-      size="xl"
-      centered
-    >
-      {order ? (
-        <Stack>
-          <div className="form-grid">
-            <TextInput
-              label="Shipment date"
-              type="date"
-              value={businessDate}
-              onChange={(event) => setBusinessDate(event.currentTarget.value)}
-            />
-            <TextInput
-              label="Notes"
-              value={notes}
-              onChange={(event) => setNotes(event.currentTarget.value)}
-              placeholder="Optional delivery notes"
-            />
-          </div>
-          <Text size="xs" c="dimmed">
-            Keep quantities blank for lines that are not part of this shipment. Selecting a warehouse for an item-linked line
-            issues stock at the warehouse’s weighted-average cost and posts COGS immediately. Invoicing records revenue separately.
-          </Text>
-          <Table withTableBorder striped>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Line</Table.Th>
-                <Table.Th className="numeric-cell">Ordered</Table.Th>
-                <Table.Th className="numeric-cell">Shipped</Table.Th>
-                <Table.Th className="numeric-cell">Remaining</Table.Th>
-                <Table.Th>Ship quantity</Table.Th>
-                <Table.Th>Warehouse</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {order.lines.map((line) => {
-                const remaining = isPositiveDecimal(line.remainingQuantity);
-                const row = rows[line.id];
-                return (
-                  <Table.Tr key={line.id}>
-                    <Table.Td>
-                      <Text size="sm">{line.description}</Text>
-                      {!line.itemId ? <Text size="xs" c="orange">No linked item (service or non-stock line)</Text> : null}
-                    </Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(line.quantity)}</Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(line.shippedQuantity)}</Table.Td>
-                    <Table.Td className="numeric-cell">{formatDecimal(line.remainingQuantity)}</Table.Td>
-                    <Table.Td>
-                      <TextInput
-                        aria-label={`Ship quantity for ${line.description}`}
-                        placeholder={formatDecimal(line.remainingQuantity)}
-                        inputMode="decimal"
-                        disabled={!remaining}
-                        value={row?.quantity ?? ''}
-                        onChange={(event) => updateRow(line.id, { quantity: event.currentTarget.value })}
-                        w={130}
-                      />
-                    </Table.Td>
-                    <Table.Td>
-                      <Select
-                        aria-label={`Warehouse for ${line.description}`}
-                        placeholder="Optional"
-                        data={warehouseOptions}
-                        value={row?.warehouseId || null}
-                        onChange={(value) => updateRow(line.id, { warehouseId: value ?? '' })}
-                        disabled={!remaining || !line.itemId}
-                        clearable
-                        searchable
-                        w={190}
-                      />
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
-          {formError ? <Alert color="red">{formError}</Alert> : null}
-          <Group justify="flex-end">
-            <Button variant="subtle" onClick={onClose}>Cancel</Button>
-            <Button loading={pending} onClick={() => void submit()}>Post shipment</Button>
-          </Group>
-        </Stack>
-      ) : null}
-    </Modal>
-  );
-}
-
-function CancelOrderModal({
-  order,
-  pending,
-  onSubmit,
-  onClose,
-}: {
-  order: SalesOrder | undefined;
-  pending: boolean;
-  onSubmit: (reason: string) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [reason, setReason] = useState('');
-  const [formError, setFormError] = useState<string>();
-
-  const submit = async () => {
-    setFormError(undefined);
-    if (reason.trim().length < 3) {
-      setFormError('Provide a cancellation reason of at least 3 characters');
-      return;
-    }
-    try {
-      await onSubmit(reason.trim());
-    } catch {
-      // Notification already shown by the mutation.
-    }
-  };
-
-  return (
-    <Modal
-      opened={order !== undefined}
-      onClose={onClose}
-      title={order ? `Cancel sales order ${order.fiscalYear}-${order.orderNumber}` : 'Cancel sales order'}
-      centered
-    >
-      {order ? (
-        <Stack>
-          <Text size="sm">
-            Cancelling keeps the order in the register with an audit trail. Shipped orders cannot be cancelled.
-          </Text>
-          <TextInput
-            label="Reason"
-            description="Stored in the append-only audit chain."
-            value={reason}
-            onChange={(event) => setReason(event.currentTarget.value)}
-            placeholder="Customer withdrew the order"
-          />
-          {formError ? <Alert color="red">{formError}</Alert> : null}
-          <Group justify="flex-end">
-            <Button variant="subtle" onClick={onClose}>Keep order</Button>
-            <Button color="red" loading={pending} onClick={() => void submit()}>Cancel order</Button>
-          </Group>
-        </Stack>
-      ) : null}
-    </Modal>
+    <Badge color={color} variant="light">
+      {status.replace('_', ' ')}
+    </Badge>
   );
 }

@@ -1,4 +1,5 @@
-import { translate } from './translation';
+import { RatePanel } from './RatePanel';
+import { statementRows } from './statementExport';
 import { downloadCsv } from '../../utils/csv';
 import { useState } from 'react';
 import {
@@ -21,7 +22,9 @@ import { api, errorMessage } from '../../api/client';
 import { yearEnd, yearStart } from '../../utils/dates';
 import { StatementTable } from '../../components/StatementTable';
 
-export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole }) {
+export function ReportsTab({ tenantId, role }: { tenantId: string; role: TenantRole }) {
+  const [currency, setCurrency] = useState('');
+  const selected = currency ? { currency } : {};
   const [fromDraft, setFromDraft] = useState(yearStart);
   const [toDraft, setToDraft] = useState(yearEnd);
   const [range, setRange] = useState({ from: yearStart(), to: yearEnd() });
@@ -29,10 +32,10 @@ export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole })
   const [asOf, setAsOf] = useState(yearEnd);
 
   const profitAndLossQuery = useQuery({
-    queryKey: ['profit-and-loss', tenantId, range.from, range.to],
+    queryKey: ['profit-and-loss', tenantId, range.from, range.to, currency],
     queryFn: async () => {
       const { data, error } = await api.GET('/reports/profit-and-loss', {
-        params: { query: { from: range.from, to: range.to } },
+        params: { query: { ...selected, from: range.from, to: range.to } },
       });
       if (error) throw error;
       return data;
@@ -40,59 +43,85 @@ export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole })
   });
 
   const balanceSheetQuery = useQuery({
-    queryKey: ['balance-sheet', tenantId, asOf],
+    queryKey: ['balance-sheet', tenantId, asOf, currency],
     queryFn: async () => {
       const { data, error } = await api.GET('/reports/balance-sheet', {
-        params: { query: { asOf } },
+        params: { query: { ...selected, asOf } },
       });
       if (error) throw error;
       return data;
     },
   });
 
-  const [currency,setCurrency]=useState('');
-  const [rate,setRate]=useState('');
   const profitAndLoss = profitAndLossQuery.data;
   const balanceSheet = balanceSheetQuery.data;
 
   return (
     <Stack>
-      {profitAndLoss && <>
-        <Group justify="space-between">
-          <Title order={3}>Financial overview</Title>
-          <Text size="sm">{range.from} – {range.to}</Text>
-          <Button variant="light" onClick={()=>downloadCsv('profit-loss-'+range.from+'-'+range.to,[
-            ['From','To','Revenue','Expenses','Net income'],
-            [range.from,range.to,profitAndLoss.totals.revenue,profitAndLoss.totals.expenses,profitAndLoss.totals.netIncome],
-            [],['Code','Account',profitAndLoss.currency],
-            ...[...profitAndLoss.revenue,...profitAndLoss.expenses].map(row=>[row.code,row.name,row.amount])
-          ])}>Export summary CSV</Button>
-        </Group>
-        <Group align="end">
-          <TextInput label="Comparison currency" placeholder="USD" value={currency} maxLength={3}
-            onChange={e=>setCurrency(e.currentTarget.value.toUpperCase())}/>
-          <TextInput label={'Comparison units per '+profitAndLoss.currency} value={rate}
-            onChange={e=>setRate(e.currentTarget.value)} placeholder="Exchange rate"/>
-          <Text size="xs" c="dimmed">Indicative conversion only. Journals remain in {profitAndLoss.currency}.</Text>
-        </Group>
-        <SimpleGrid cols={{base:1,sm:3}}>
-          {[['Revenue',profitAndLoss.totals.revenue],['Expenses',profitAndLoss.totals.expenses],['Net income',profitAndLoss.totals.netIncome]].map(([name,value])=>
-            <Card withBorder key={name}><Text c="dimmed" size="sm">{name}</Text>
-              <Text size="xl" fw={700} className="numeric-cell">{profitAndLoss.currency} {value}</Text>
-              {value && /^[A-Z]{3}$/.test(currency) && currency!==profitAndLoss.currency && rate &&
-                <Text size="sm">{currency} {translate(value,rate)??'Check rate'}</Text>}</Card>)}
-        </SimpleGrid>
-      </>}
+      <RatePanel role={role} tenantId={tenantId} currency={currency} onChange={setCurrency} />
+      {profitAndLoss && (
+        <>
+          <Group justify="space-between">
+            <Title order={3}>Financial overview</Title>
+            <Text size="sm">
+              {range.from} – {range.to}
+            </Text>
+            <Button
+              variant="light"
+              onClick={() =>
+                downloadCsv(
+                  'profit-loss-' + profitAndLoss.currency + '-' + range.from + '-' + range.to,
+                  statementRows(profitAndLoss),
+                )
+              }
+            >
+              Export summary CSV
+            </Button>
+          </Group>
+          <SimpleGrid cols={{ base: 1, sm: 3 }}>
+            {[
+              ['Revenue', profitAndLoss.totals.revenue],
+              ['Expenses', profitAndLoss.totals.expenses],
+              ['Net income', profitAndLoss.totals.netIncome],
+            ].map(([name, value]) => (
+              <Card withBorder key={name}>
+                <Text c="dimmed" size="sm">
+                  {name}
+                </Text>
+                <Text size="xl" fw={700} className="numeric-cell">
+                  {profitAndLoss.currency} {value}
+                </Text>
+              </Card>
+            ))}
+          </SimpleGrid>
+        </>
+      )}
       <Card withBorder shadow="xs">
         <Group justify="space-between" align="flex-end">
           <div>
-            <Title order={3}>Profit and loss</Title>
-            <Text size="sm" c="dimmed">Revenue and expense movements for the selected range.</Text>
+            <Title order={3}>Profit and loss{profitAndLoss ? ' · ' + profitAndLoss.currency : ''}</Title>
+            <Text size="sm" c="dimmed">
+              Revenue and expense movements for the selected range.
+            </Text>
           </div>
           <Group gap="xs" align="flex-end">
-            <TextInput label="From" type="date" value={fromDraft} onChange={(event) => setFromDraft(event.currentTarget.value)} w={150} />
-            <TextInput label="To" type="date" value={toDraft} onChange={(event) => setToDraft(event.currentTarget.value)} w={150} />
-            <Button variant="light" onClick={() => setRange({ from: fromDraft, to: toDraft })}>Run</Button>
+            <TextInput
+              label="From"
+              type="date"
+              value={fromDraft}
+              onChange={(event) => setFromDraft(event.currentTarget.value)}
+              w={150}
+            />
+            <TextInput
+              label="To"
+              type="date"
+              value={toDraft}
+              onChange={(event) => setToDraft(event.currentTarget.value)}
+              w={150}
+            />
+            <Button variant="light" onClick={() => setRange({ from: fromDraft, to: toDraft })}>
+              Run
+            </Button>
             {profitAndLoss ? (
               <Badge color={profitAndLoss.totals.netIncome.startsWith('-') ? 'red' : 'green'}>
                 Net {profitAndLoss.totals.netIncome}
@@ -101,29 +130,48 @@ export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole })
           </Group>
         </Group>
         <Divider my="sm" />
-        {profitAndLossQuery.error ? <Alert color="red">{errorMessage(profitAndLossQuery.error)}</Alert> : null}
+        {profitAndLoss?.rates.map((r) => (
+          <Text key={r.id} size="xs" c="dimmed">
+            {r.effectiveFrom} · 1 {r.baseCurrency} = {r.rate} {r.currency} · {r.source}
+          </Text>
+        ))}
+        {profitAndLossQuery.error ? (
+          <Alert color="red">{errorMessage(profitAndLossQuery.error)}</Alert>
+        ) : null}
         {profitAndLoss ? (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
             <Stack gap="xs">
               <Title order={5}>Revenue</Title>
               <StatementTable rows={profitAndLoss.revenue} emptyLabel="No revenue movements in range." />
-              <Group justify="space-between"><Text fw={600}>Total revenue</Text><Text className="numeric-cell" fw={600}>{profitAndLoss.totals.revenue}</Text></Group>
+              <Group justify="space-between">
+                <Text fw={600}>Total revenue</Text>
+                <Text className="numeric-cell" fw={600}>
+                  {profitAndLoss.totals.revenue}
+                </Text>
+              </Group>
             </Stack>
             <Stack gap="xs">
               <Title order={5}>Expenses</Title>
               <StatementTable rows={profitAndLoss.expenses} emptyLabel="No expense movements in range." />
-              <Group justify="space-between"><Text fw={600}>Total expenses</Text><Text className="numeric-cell" fw={600}>{profitAndLoss.totals.expenses}</Text></Group>
+              <Group justify="space-between">
+                <Text fw={600}>Total expenses</Text>
+                <Text className="numeric-cell" fw={600}>
+                  {profitAndLoss.totals.expenses}
+                </Text>
+              </Group>
             </Stack>
           </SimpleGrid>
         ) : (
-          <Text>Loading profit and loss…</Text>
+          <Text>{profitAndLossQuery.isLoading ? 'Loading…' : 'No statement available.'}</Text>
         )}
         {profitAndLoss ? (
           <Table withTableBorder mt="md">
             <Table.Tbody>
               <Table.Tr>
                 <Table.Td fw={600}>Net income</Table.Td>
-                <Table.Td className="numeric-cell" fw={600}>{profitAndLoss.totals.netIncome}</Table.Td>
+                <Table.Td className="numeric-cell" fw={600}>
+                  {profitAndLoss.totals.netIncome}
+                </Table.Td>
               </Table.Tr>
             </Table.Tbody>
           </Table>
@@ -133,12 +181,36 @@ export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole })
       <Card withBorder shadow="xs">
         <Group justify="space-between" align="flex-end">
           <div>
-            <Title order={3}>Balance sheet</Title>
-            <Text size="sm" c="dimmed">Cumulative position including current-period earnings.</Text>
+            <Title order={3}>Balance sheet{balanceSheet ? ' · ' + balanceSheet.currency : ''}</Title>
+            {balanceSheet && (
+              <Button
+                size="xs"
+                variant="subtle"
+                onClick={() =>
+                  downloadCsv(
+                    'balance-sheet-' + balanceSheet.currency + '-' + asOf,
+                    statementRows(balanceSheet),
+                  )
+                }
+              >
+                Export balance sheet CSV
+              </Button>
+            )}
+            <Text size="sm" c="dimmed">
+              Cumulative position including current-period earnings.
+            </Text>
           </div>
           <Group gap="xs" align="flex-end">
-            <TextInput label="As of" type="date" value={asOfDraft} onChange={(event) => setAsOfDraft(event.currentTarget.value)} w={160} />
-            <Button variant="light" onClick={() => setAsOf(asOfDraft)}>Run</Button>
+            <TextInput
+              label="As of"
+              type="date"
+              value={asOfDraft}
+              onChange={(event) => setAsOfDraft(event.currentTarget.value)}
+              w={160}
+            />
+            <Button variant="light" onClick={() => setAsOf(asOfDraft)}>
+              Run
+            </Button>
             {balanceSheet ? (
               <Badge color={balanceSheet.balanced ? 'green' : 'red'}>
                 {balanceSheet.balanced ? 'Assets = Liabilities + Equity' : 'Out of balance'}
@@ -147,33 +219,53 @@ export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole })
           </Group>
         </Group>
         <Divider my="sm" />
+        {balanceSheet?.rates.map((r) => (
+          <Text key={r.id} size="xs" c="dimmed">
+            {r.effectiveFrom} · 1 {r.baseCurrency} = {r.rate} {r.currency} · {r.source}
+          </Text>
+        ))}
         {balanceSheetQuery.error ? <Alert color="red">{errorMessage(balanceSheetQuery.error)}</Alert> : null}
         {balanceSheet ? (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
             <Stack gap="xs">
               <Title order={5}>Assets</Title>
               <StatementTable rows={balanceSheet.assets} emptyLabel="No asset balances." />
-              <Group justify="space-between"><Text fw={600}>Total assets</Text><Text className="numeric-cell" fw={600}>{balanceSheet.totals.assets}</Text></Group>
+              <Group justify="space-between">
+                <Text fw={600}>Total assets</Text>
+                <Text className="numeric-cell" fw={600}>
+                  {balanceSheet.totals.assets}
+                </Text>
+              </Group>
             </Stack>
             <Stack gap="xs">
               <Title order={5}>Liabilities</Title>
               <StatementTable rows={balanceSheet.liabilities} emptyLabel="No liability balances." />
-              <Group justify="space-between"><Text fw={600}>Total liabilities</Text><Text className="numeric-cell" fw={600}>{balanceSheet.totals.liabilities}</Text></Group>
-              <Title order={5} mt="sm">Equity</Title>
+              <Group justify="space-between">
+                <Text fw={600}>Total liabilities</Text>
+                <Text className="numeric-cell" fw={600}>
+                  {balanceSheet.totals.liabilities}
+                </Text>
+              </Group>
+              <Title order={5} mt="sm">
+                Equity
+              </Title>
               <StatementTable rows={balanceSheet.equity} emptyLabel="No equity balances." />
               <StatementRowTotal label="Current earnings" amount={balanceSheet.currentEarnings} />
               <Group justify="space-between" mt="xs">
                 <Text fw={600}>Total liabilities and equity</Text>
-                <Text className="numeric-cell" fw={600}>{balanceSheet.totals.liabilitiesAndEquity}</Text>
+                <Text className="numeric-cell" fw={600}>
+                  {balanceSheet.totals.liabilitiesAndEquity}
+                </Text>
               </Group>
             </Stack>
           </SimpleGrid>
         ) : (
-          <Text>Loading balance sheet…</Text>
+          <Text>{balanceSheetQuery.isLoading ? 'Loading…' : 'No statement available.'}</Text>
         )}
         {balanceSheet ? (
           <Text size="xs" c="dimmed" mt="xs">
-            Currency {balanceSheet.currency} · as of {balanceSheet.asOf} · retained earnings are reported separately from current earnings.
+            Currency {balanceSheet.currency} · as of {balanceSheet.asOf} · retained earnings are reported
+            separately from current earnings.
           </Text>
         ) : null}
       </Card>
