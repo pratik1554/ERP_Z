@@ -40,20 +40,25 @@ Most small ERP implementations separate accounting, inventory and operations, th
 
 | Area | Capabilities |
 | --- | --- |
-| **Financial spine** | Double-entry journals, exact decimal strings, balanced-entry enforcement, gapless numbering, linked reversals, fiscal periods, trial balance, P&L and balance sheet |
+| **Dashboard** | Live KPI overview — trial balance, cash & bank, receivables, payables, net tax this month, stock value — with quick actions and largest account balances |
+| **Financial spine** | Double-entry journals, exact decimal strings, balanced-entry enforcement, gapless numbering, linked reversals, fiscal periods, trial balance, P&L and balance sheet, plus multi-currency reporting with exchange rates (journals stay in base currency) |
 | **Identity & tenancy** | Password and OIDC sign-in, expiring sessions, administrator-managed roles, tenant memberships, PostgreSQL RLS |
 | **Audit evidence** | Append-only events, per-tenant daily hash chains, signed checkpoints, integrity verification, offline evidence export |
 | **Inventory** | Warehouses, items, immutable receipts/issues/transfers, moving weighted-average valuation, audited opening balances |
 | **Procurement** | Suppliers, purchase orders, approval, partial receipts, GRNI clearing, supplier invoices, payments and AP aging |
-| **Sales** | Customers, sales orders, approval, partial shipments, COGS posting, invoices, receipts and AR aging |
+| **Sales** | Customers, sales orders, approval, partial shipments, COGS posting, invoices, receipts and AR aging, searchable registers with CSV import/export |
 | **Returns & notes** | Purchase and sales returns, supplier debit notes, customer credit notes, proportional tax reversal and refund balances |
-| **Taxes** | Effective-dated tax codes and rates, invoice tax snapshots, append-only tax ledger, GL reconciliation |
+| **Taxes** | Effective-dated tax codes and rates, mixed per-line rates, invoice tax snapshots, append-only tax ledger with GL reconciliation, CSV export |
 | **Banking & Treasury** | CSV/XLSX statement import, matching, reconciliation, transfers, fees and interest |
 | **Year-end** | Readiness checks, versioned preview, closing journal to retained earnings, controlled reopen |
 | **Master data** | Company legal profile, chart of accounts, customer/supplier/item/warehouse maintenance with optimistic concurrency |
 | **Hardening** | Idempotent lifecycle writes, stable client retry keys, HTTP security headers, rate limiting, lock timeouts |
 
 ## Screenshots
+
+### Dashboard
+
+![Dashboard](docs/screenshots/dashboard.png)
 
 ### Sign in
 
@@ -114,14 +119,15 @@ See [architecture](docs/architecture.md) for the full request lifecycle and tran
 
 | Metric | Value |
 | --- | ---: |
-| Source files | 137 |
-| Source lines | 34,476 |
-| SQL migrations | 16 |
-| Documented API paths | 71 |
+| Source files | 173 |
+| Source lines | 36,977 |
+| SQL migrations | 21 |
+| Documented API paths | 72 |
+| Workspace screens | 14 |
 | API integration test files | 10 |
-| Web test files | 4 |
-| API integration tests | 79 |
-| Web tests | 12 |
+| Web test files | 5 |
+| API integration tests | 81 |
+| Web tests | 16 |
 
 ## Quick start
 
@@ -182,9 +188,9 @@ Read [the release and recovery guide](docs/release-controls.md) before upgrading
 
 ## Current status and roadmap
 
-**Implemented:** financial spine, inventory, procurement, sales, returns/notes, taxes, treasury, year-end, master-data maintenance, Phase A hardening and the first UI convergence pass.
+**Implemented:** dashboard KPIs, financial spine with multi-currency reporting, inventory, procurement, sales with searchable registers and CSV import/export, returns/notes, mixed-rate per-line taxes with GST register fields, customer credit controls, treasury, year-end, master-data maintenance, Phase A hardening and the UI convergence pass.
 
-**Next:** GST filing and special supply rules, expanded register search, cross-module drill-downs, accessible browser coverage and foreign-currency settlement. See [multi-currency management reports](docs/reporting-currencies.md) for effective-dated rates, revised statements and exports.
+**Next:** statutory GST filing and e-invoice integration, foreign-currency settlement, cross-module drill-downs, dashboard customisation and accessible browser coverage. See [multi-currency management reports](docs/reporting-currencies.md) for effective-dated rates, revised statements and exports.
 
 See the [product review](docs/product-review.md) and [verification record](docs/verification.md) for the detailed analysis and evidence.
 

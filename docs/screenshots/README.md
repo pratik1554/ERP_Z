@@ -3,6 +3,10 @@
 Real screenshots captured from the running ERP_Z workspace on 2026-12-21. The
 application uses seeded demo data; no production customer data is shown.
 
+## Dashboard
+
+![Dashboard](dashboard.png)
+
 ## Sign in
 
 ![Sign in](login.png)

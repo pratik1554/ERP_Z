@@ -100,7 +100,7 @@ async function prepareDatabase() {
 async function checkWeb() {
   const [web, api] = await Promise.all(['/', '/api/v1/ready'].map((path) =>
     fetch(url + path, { signal: AbortSignal.timeout(4000) })));
-  return web?.ok && api?.ok && (await web.text()).includes('ERP Financial Control Plane')
+  return web?.ok && api?.ok && (await web.text()).includes('ERP_Z')
     && (await api.json() as { status: string }).status === 'ready';
 }
 

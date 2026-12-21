@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Burger, Button, Drawer, Title } from '@mantine/core';
 import {
   IconCalendarCheck,
+  IconLayoutDashboard,
   IconBuildingBank,
   IconBuilding,
   IconReceiptTax,
@@ -34,8 +35,9 @@ import { AuditTab } from '../features/audit/AuditTab';
 import { UsersTab } from '../features/identity/UsersTab';
 import { SettingsTab } from '../features/settings/SettingsTab';
 import { Login, ChangePassword } from '../features/identity/Login';
+import { DashboardTab } from '../features/dashboard/DashboardTab';
 
-const tabFromUrl = () => new URLSearchParams(location.search).get('tab') ?? 'ledger';
+const tabFromUrl = () => new URLSearchParams(location.search).get('tab') ?? 'dashboard';
 
 export function WorkspacePage() {
   const [active, setActive] = useState(tabFromUrl);
@@ -50,7 +52,7 @@ export function WorkspacePage() {
     setActive(id);
     setMenu(false);
     const url = new URL(location.href);
-    if (id === 'ledger') url.searchParams.delete('tab');
+    if (id === 'dashboard') url.searchParams.delete('tab');
     else url.searchParams.set('tab', id);
     history.pushState(null, '', url);
     window.scrollTo(0, 0);
@@ -69,7 +71,7 @@ export function WorkspacePage() {
   }, []);
   const clear = useCallback(() => {
     setAccessToken(undefined);
-    setActive('ledger');
+    setActive('dashboard');
     setMenu(false);
     setExpiring(false);
     history.replaceState(null, '', location.pathname);
@@ -93,6 +95,7 @@ export function WorkspacePage() {
   const { tenantId, role } = session;
   const canAudit = role === 'tenant_admin' || role === 'auditor';
   const modules = [
+    { id: 'dashboard', name: 'Dashboard', group: 'Finance', icon: IconLayoutDashboard },
     { id: 'ledger', name: 'Ledger', group: 'Finance', icon: IconBook2 },
     { id: 'treasury', name: 'Banking & Treasury', group: 'Finance', icon: IconBuildingBank },
     { id: 'reports', name: 'Reports', group: 'Finance', icon: IconChartHistogram },
@@ -192,6 +195,11 @@ export function WorkspacePage() {
             <Alert color="orange" title="Session expiring" mb="md">
               Your session ends in about a minute. Sign in again to continue; unsaved changes will be lost.
             </Alert>
+          )}
+          {mounted.includes('dashboard') && (
+            <section hidden={active !== 'dashboard'}>
+              <DashboardTab key={tenantId} tenantId={tenantId} role={role} onSelect={select} />
+            </section>
           )}
           {mounted.includes('treasury') && (
             <section hidden={active !== 'treasury'}>
