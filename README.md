@@ -4,7 +4,7 @@
 
 ### Financial control, inventory and operations in one workspace
 
-A multi-tenant ERP built on a double-entry financial spine, with inventory valuation, procurement, sales, returns, tax management, banking, year-end closing and tamper-evident audit.
+A multi-tenant ERP built on a double-entry financial spine, with inventory valuation, manufacturing/BOM costing, procurement, sales, returns, tax management, banking, HR & payroll, year-end closing and tamper-evident audit.
 
 ![ERP_Z banner](docs/screenshots/banner.png)
 
@@ -34,6 +34,8 @@ Most small ERP implementations separate accounting, inventory and operations, th
 - a sales invoice posts receivables, revenue and output tax;
 - a return restores or removes stock and creates the matching financial note;
 - a bank reconciliation compares statement lines with ledger lines without creating duplicate journals;
+- a production order issues components to work in progress and receives finished goods at weighted-average cost, writing scrap to variance;
+- a monthly payroll run computes statutory deductions and posts one balanced journal;
 - a year-end close zeros the P&L into retained earnings and preserves the closing snapshot.
 
 ## Implemented modules
@@ -45,11 +47,13 @@ Most small ERP implementations separate accounting, inventory and operations, th
 | **Identity & tenancy** | Password and OIDC sign-in, expiring sessions, administrator-managed roles, tenant memberships, PostgreSQL RLS |
 | **Audit evidence** | Append-only events, per-tenant daily hash chains, signed checkpoints, integrity verification, offline evidence export |
 | **Inventory** | Warehouses, items, immutable receipts/issues/transfers, moving weighted-average valuation, audited opening balances |
+| **Manufacturing** | Versioned bills of materials, production orders issuing components to WIP, finished-goods receipt at weighted-average cost, scrap variance write-off and cancel-before-start controls |
 | **Procurement** | Suppliers, purchase orders, approval, partial receipts, GRNI clearing, supplier invoices, payments and AP aging |
 | **Sales** | Customers, sales orders, approval, partial shipments, COGS posting, invoices, receipts and AR aging, searchable registers with CSV import/export |
 | **Returns & notes** | Purchase and sales returns, supplier debit notes, customer credit notes, proportional tax reversal and refund balances |
 | **Taxes** | Effective-dated tax codes and rates, mixed per-line rates, invoice tax snapshots, append-only tax ledger with GL reconciliation, CSV export |
 | **Banking & Treasury** | CSV/XLSX statement import, matching, reconciliation, transfers, fees and interest |
+| **HR & payroll** | Employee master data, leave requests with approval, monthly payroll runs with simplified PF/ESI/PT/TDS deductions posting one balanced journal |
 | **Year-end** | Readiness checks, versioned preview, closing journal to retained earnings, controlled reopen |
 | **Master data** | Company legal profile, chart of accounts, customer/supplier/item/warehouse maintenance with optimistic concurrency |
 | **Hardening** | Idempotent lifecycle writes, stable client retry keys, HTTP security headers, rate limiting, lock timeouts |
@@ -119,15 +123,15 @@ See [architecture](docs/architecture.md) for the full request lifecycle and tran
 
 | Metric | Value |
 | --- | ---: |
-| Source files | 173 |
-| Source lines | 36,977 |
-| SQL migrations | 21 |
-| Documented API paths | 72 |
-| Workspace screens | 14 |
-| API integration test files | 10 |
-| Web test files | 5 |
-| API integration tests | 81 |
-| Web tests | 16 |
+| Source files | 185 |
+| Source lines | 40,357 |
+| SQL migrations | 23 |
+| Documented API paths | 83 |
+| Workspace screens | 16 |
+| API integration test files | 12 |
+| Web test files | 6 |
+| API integration tests | 88 |
+| Web tests | 18 |
 
 ## Quick start
 
@@ -169,7 +173,7 @@ pnpm build
 pnpm audit --prod --audit-level=high
 ```
 
-The integration suite starts a real PostgreSQL 18.7 instance and exercises tenant isolation, period controls, posting invariants, inventory, procurement, sales, taxes, treasury, year-end and master-data maintenance.
+The integration suite starts a real PostgreSQL 18.7 instance and exercises tenant isolation, period controls, posting invariants, inventory, manufacturing, procurement, sales, taxes, treasury, HR & payroll, year-end and master-data maintenance.
 
 ## Security and accounting boundaries
 
@@ -184,13 +188,13 @@ The integration suite starts a real PostgreSQL 18.7 instance and exercises tenan
 
 ## Local upgrade
 
-Read [the release and recovery guide](docs/release-controls.md) before upgrading. The desktop launcher migrates its database on startup. Back up the stopped installation first. Migrations 017–020 add customer credit controls, mixed-rate invoices, domestic GST register fields and independent order approval. Migration 021 adds the exchange rate history for management reports.
+Read [the release and recovery guide](docs/release-controls.md) before upgrading. The desktop launcher migrates its database on startup. Back up the stopped installation first. Migrations 017–020 add customer credit controls, mixed-rate invoices, domestic GST register fields and independent order approval. Migration 021 adds the exchange rate history for management reports. Migrations 022–023 add HR & payroll and manufacturing/BOM.
 
 ## Current status and roadmap
 
-**Implemented:** dashboard KPIs, financial spine with multi-currency reporting, inventory, procurement, sales with searchable registers and CSV import/export, returns/notes, mixed-rate per-line taxes with GST register fields, customer credit controls, treasury, year-end, master-data maintenance, Phase A hardening and the UI convergence pass.
+**Implemented:** dashboard KPIs, financial spine with multi-currency reporting, inventory, manufacturing/BOM with WIP costing, procurement, sales with searchable registers and CSV import/export, returns/notes, mixed-rate per-line taxes with GST register fields, customer credit controls, treasury, HR & payroll, year-end, master-data maintenance, Phase A hardening and the UI convergence pass.
 
-**Next:** statutory GST filing and e-invoice integration, foreign-currency settlement, cross-module drill-downs, dashboard customisation and accessible browser coverage. See [multi-currency management reports](docs/reporting-currencies.md) for effective-dated rates, revised statements and exports.
+**Next:** statutory GST and payroll filing, e-invoice integration, foreign-currency settlement, multi-level BOMs with routing and partial completions, cross-module drill-downs, dashboard customisation and accessible browser coverage. See [multi-currency management reports](docs/reporting-currencies.md) for effective-dated rates, revised statements and exports.
 
 See the [product review](docs/product-review.md) and [verification record](docs/verification.md) for the detailed analysis and evidence.
 
@@ -200,10 +204,12 @@ See the [product review](docs/product-review.md) and [verification record](docs/
 - [Product review and roadmap](docs/product-review.md)
 - [Verification](docs/verification.md)
 - [Inventory valuation](docs/inventory-valuation.md)
+- [Manufacturing](docs/manufacturing.md)
 - [Supplier payables](docs/supplier-payables.md)
 - [Returns and notes](docs/returns-and-notes.md)
 - [Tax management](docs/tax-management.md)
 - [Banking & Treasury](docs/banking-and-treasury.md)
+- [HR & payroll](docs/hrms-payroll.md)
 - [Master data](docs/master-data.md)
 - [Phase A hardening](docs/hardening.md)
 - [Screenshot gallery](docs/screenshots/README.md)

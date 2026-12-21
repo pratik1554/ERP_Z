@@ -74,6 +74,10 @@ describe('migrations', () => {
     expect(taxes.rows[0]?.ledger).toBe('taxes.tax_ledger');
     const banking = await pool.query("SELECT to_regclass('treasury.statements') AS statements");
     expect(banking.rows[0]?.statements).toBe('treasury.statements');
+    const hrms = await pool.query("SELECT to_regclass('hrms.employees') AS employees");
+    expect(hrms.rows[0]?.employees).toBe('hrms.employees');
+    const manufacturing = await pool.query("SELECT to_regclass('manufacturing.production_orders') AS orders");
+    expect(manufacturing.rows[0]?.orders).toBe('manufacturing.production_orders');
     const auditTrigger = await pool.query(
       "SELECT tgname FROM pg_trigger WHERE tgrelid = 'audit.audit_events'::regclass AND tgname = 'audit_events_append_only'",
     );

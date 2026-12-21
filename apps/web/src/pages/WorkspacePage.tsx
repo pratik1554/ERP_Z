@@ -3,7 +3,9 @@ import { Brand } from '../components/Brand';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Burger, Button, Drawer, Title } from '@mantine/core';
 import {
+  IconBriefcase,
   IconCalendarCheck,
+  IconTools,
   IconLayoutDashboard,
   IconBuildingBank,
   IconBuilding,
@@ -36,6 +38,8 @@ import { UsersTab } from '../features/identity/UsersTab';
 import { SettingsTab } from '../features/settings/SettingsTab';
 import { Login, ChangePassword } from '../features/identity/Login';
 import { DashboardTab } from '../features/dashboard/DashboardTab';
+import { HrTab } from '../features/hrms/HrTab';
+import { ManufacturingTab } from '../features/manufacturing/ManufacturingTab';
 
 const tabFromUrl = () => new URLSearchParams(location.search).get('tab') ?? 'dashboard';
 
@@ -103,9 +107,11 @@ export function WorkspacePage() {
     { id: 'year-end', name: 'Year-end closing', group: 'Finance', icon: IconCalendarCheck },
     { id: 'taxes', name: 'Taxes', group: 'Finance', icon: IconReceiptTax },
     { id: 'inventory', name: 'Inventory', group: 'Operations', icon: IconPackages },
+    { id: 'manufacturing', name: 'Manufacturing', group: 'Operations', icon: IconTools },
     { id: 'procurement', name: 'Procurement', group: 'Operations', icon: IconShoppingCart },
     { id: 'sales', name: 'Sales', group: 'Operations', icon: IconReceipt2 },
     { id: 'returns', name: 'Returns & notes', group: 'Operations', icon: IconReceiptRefund },
+    { id: 'hr-payroll', name: 'HR & Payroll', group: 'Operations', icon: IconBriefcase },
     { id: 'audit', name: 'Audit', group: 'Administration', icon: IconShieldLock, hidden: !canAudit },
     { id: 'settings', name: 'Settings & master data', group: 'Administration', icon: IconBuilding },
     {
@@ -231,6 +237,11 @@ export function WorkspacePage() {
               <InventoryTab tenantId={tenantId} role={role} />
             </section>
           )}
+          {mounted.includes('manufacturing') && (
+            <section hidden={active !== 'manufacturing'}>
+              <ManufacturingTab key={tenantId} tenantId={tenantId} role={role} />
+            </section>
+          )}
           {mounted.includes('procurement') && (
             <section hidden={active !== 'procurement'}>
               <ProcurementTab tenantId={tenantId} role={role} />
@@ -249,6 +260,11 @@ export function WorkspacePage() {
           {mounted.includes('returns') && (
             <section hidden={active !== 'returns'}>
               <ReturnsTab key={tenantId} tenantId={tenantId} role={role} />
+            </section>
+          )}
+          {mounted.includes('hr-payroll') && (
+            <section hidden={active !== 'hr-payroll'}>
+              <HrTab key={tenantId} tenantId={tenantId} role={role} />
             </section>
           )}
           {mounted.includes('settings') && (

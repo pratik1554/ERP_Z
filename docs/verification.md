@@ -12,6 +12,18 @@ pnpm build
 pnpm audit --prod --audit-level=high
 ```
 
+Latest full run on 2026-12-21 (Node 26.14.0, pnpm 12.29.0, PostgreSQL 18.7):
+
+- Dependency boundaries: no violations (254 modules, 284 dependencies).
+- Typecheck and build: all 12 workspace tasks passed; OpenAPI 3.1 and browser client regenerated.
+- Tests: all 22 test tasks passed — 88 API tests across 12 files, 18 web tests and 9 unit tests across the kernel, platform and testing packages.
+- Production dependency audit: no known vulnerabilities.
+- HR & payroll (`022_hrms.ts`, 3 API tests): employee creation with unique codes and role checks, weekday leave counting with single-decision approval, payroll statutory deductions and one balanced journal.
+- Manufacturing (`023_manufacturing.ts`, 4 API tests): one active BOM version at a time and stale versions not orderable, self-reference and duplicate-line rejection, WIP issue and finished-goods receipt at consumed cost, scrap written to 5200, insufficient-stock and cancel-before-start controls, planning blocked for deactivated finished items, completion quantity invariant, closed/missing period handling, idempotent replay, auditor read and cross-tenant denial.
+- Manufacturing workspace (2 web tests): versioned BOM list with active/inactive status, per-line warehouse and BOM version on orders, cancel reason display, and write controls hidden from auditors.
+- Migration integration test rolls all migrations through 023 down and back up. The local desktop database was upgraded by rolling 023 down and up; readiness returned HTTP 200.
+- Earlier browser checks confirmed the HR & Payroll and Manufacturing tabs render in the live workspace.
+
 Results verified on 2026-12-20 with Node 26.14.0, pnpm 12.29.0, and PostgreSQL 18.7:
 
 - Dependency boundaries: no violations (179 modules, 154 dependencies).

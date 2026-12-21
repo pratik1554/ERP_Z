@@ -14,6 +14,8 @@ import {
 import { LoggerModule } from 'nestjs-pino';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { AdjustmentsController, AdjustmentsService } from './adjustments.js';
+import { HrController, HrService } from './hrms.js';
+import { ManufacturingController, ManufacturingService } from './manufacturing.js';
 import { TenantController, TenantService } from './tenant.js';
 import { YearEndController, YearEndService } from './year-end.js';
 import { TreasuryController, TreasuryService } from './treasury.js';
@@ -43,13 +45,15 @@ import { DatabaseModule } from './database.module.js';
     ProcurementModule,
     SalesModule,
   ],
-  controllers: [AdjustmentsController, TaxesController, TreasuryController, YearEndController, TenantController],
+  controllers: [AdjustmentsController, TaxesController, TreasuryController, YearEndController, TenantController, HrController, ManufacturingController],
   providers: [
     AdjustmentsService,
     TaxesService,
     TreasuryService,
     YearEndService,
     TenantService,
+    HrService,
+    ManufacturingService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_PIPE, useClass: ZodValidationPipe },
