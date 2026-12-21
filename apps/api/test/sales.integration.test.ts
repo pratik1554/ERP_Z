@@ -324,6 +324,10 @@ describe('sales', () => {
     expect(auditorApprove.statusCode).toBe(403);
     expect(JSON.parse(auditorApprove.body).code).toBe('ROLE_REQUIRED');
 
+    await migrationPool.query('UPDATE platform.tenants SET approval_threshold=0 WHERE id=$1',[seedIds.tenantA]);
+    const selfApproval=await post(`/api/v1/sales/sales-orders/${salesOrderId}/approve`,accountantToken);
+    expect(JSON.parse(selfApproval.body).code).toBe('SECOND_APPROVER_REQUIRED');
+    await migrationPool.query('UPDATE platform.tenants SET approval_threshold=NULL WHERE id=$1',[seedIds.tenantA]);
     const approvedResponse = await post(
       `/api/v1/sales/sales-orders/${salesOrderId}/approve`,
       accountantToken,
@@ -821,7 +825,14 @@ describe('sales', () => {
       businessDate: '2026-12-17',
       dueDate: null,
     };
+    const setLimit = (amount: string | null) => migrationPool.query(
+      'UPDATE sales.customers SET credit_limit=$1 WHERE id=$2', [amount,seedIds.customerA1]);
+    await setLimit('259.99');
+    const denied = await post('/api/v1/sales/invoices', accountantToken, invoiceBody, 'invoice-1');
+    expect(JSON.parse(denied.body).code).toBe('CREDIT_LIMIT_EXCEEDED');
+    await setLimit('260');
     const firstInvoice = await post('/api/v1/sales/invoices', accountantToken, invoiceBody, 'invoice-1');
+    await setLimit(null);
     expect(firstInvoice.statusCode).toBe(201);
     const postedInvoice = JSON.parse(firstInvoice.body) as PostInvoiceResponse;
     expect(postedInvoice.idempotentReplay).toBe(false);
@@ -831,6 +842,10 @@ describe('sales', () => {
     expect(postedInvoice.invoice.totalAmount).toBe('260.000000');
     expect(postedInvoice.invoice.amountPaid).toBe('0.000000');
     expect(postedInvoice.invoice.amountOutstanding).toBe('260.000000');
+    const openInvoices = async (offset: number) => JSON.parse((await get(
+      '/api/v1/sales/invoices?limit=1&outstanding=yes&search=2026-1&offset='+offset, auditorToken)).body);
+    expect(await openInvoices(0)).toMatchObject([{id:postedInvoice.invoice.id}]);
+    expect(await openInvoices(1)).toEqual([]);
     expect(postedInvoice.invoice.dueDate).toBe('2027-01-16');
     expect(postedInvoice.invoice.lines).toHaveLength(2);
     expect(postedInvoice.invoice.lines.map((line) => line.lineTotal)).toEqual([
@@ -967,6 +982,7 @@ describe('sales', () => {
     ) as Invoice;
     expect(listedInvoice.amountPaid).toBe('260.000000');
     expect(listedInvoice.amountOutstanding).toBe('0.000000');
+    expect(await openInvoices(0)).toEqual([]);
 
     // A service-line order gives a second shipment for cancellation tests.
     const serviceOrder = await post('/api/v1/sales/sales-orders', accountantToken, {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { taxFields } from './taxes.js';
+import { taxFields, invoiceTaxOptions } from './taxes.js';
 import { positiveMoneySchema, unsignedMoneySchema } from './money.js';
 import { expectedVersionField, profileEntityFields, profileUpdateFields } from './master-data.js';
 
@@ -113,6 +113,8 @@ export const postSalesOrderResponseSchema = z.object({
 });
 
 export const salesOrderListQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).max(10000000).optional(),
+  search: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
@@ -165,6 +167,7 @@ export const shipmentLineSchema = z.object({
 export const shipmentSchema = z.object({
   id: z.uuid(),
   shipmentNumber: z.number().int().positive(),
+  billed: z.boolean().optional(),
   billableTotal: unsignedMoneySchema.optional(),
   fiscalYear: z.number().int(),
   orderId: z.uuid(),
@@ -184,6 +187,9 @@ export const postShipmentResponseSchema = z.object({
 });
 
 export const shipmentListQuerySchema = z.object({
+  unbilled: z.enum(['yes','no']).optional(),
+  offset: z.coerce.number().int().min(0).max(10000000).optional(),
+  search: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
@@ -194,6 +200,7 @@ export const createInvoiceRequestSchema = z
     shipmentId: z.uuid(),
     businessDate: z.iso.date(),
     dueDate: z.iso.date().nullable(),
+    ...invoiceTaxOptions,
     taxCodeId: z.uuid().nullable().optional(),
   })
   .superRefine((invoice, context) => {
@@ -260,6 +267,9 @@ export const cancelInvoiceRequestSchema = z.object({
 });
 
 export const invoiceListQuerySchema = z.object({
+  outstanding: z.enum(['yes','no']).optional(),
+  offset: z.coerce.number().int().min(0).max(10000000).optional(),
+  search: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
@@ -295,6 +305,8 @@ export const postCustomerReceiptResponseSchema = z.object({
 });
 
 export const customerReceiptListQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).max(10000000).optional(),
+  search: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 

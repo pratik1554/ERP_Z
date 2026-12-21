@@ -10,11 +10,12 @@ const decimal = (value: bigint) =>
 export const display = (value: string) =>
   value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value;
 
-export function preview(lines: { quantity: string; price: string }[], percent: string) {
-  const rate = fixed(percent, 4);
+export function preview(lines: { quantity: string; price: string; rate?: string | undefined }[], percent: string) {
+
   let base = 0n,
     tax = 0n;
   for (const line of lines) {
+    const rate = fixed(line.rate ?? percent,4);
     const amount = rounded(fixed(line.quantity, 6) * fixed(line.price, 6));
     base += amount;
     tax += rounded(amount * rate);

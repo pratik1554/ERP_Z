@@ -391,9 +391,15 @@ export class ProcurementService {
       const result = await client.query(
         `SELECT procurement.invoice_json($1, i.id) AS invoice
          FROM procurement.invoices i
+         WHERE ($4::text='' OR strpos(lower(i.supplier_reference),lower($4))>0
+           OR strpos(i.fiscal_year::text || '-' || i.invoice_number::text,$4)>0
+           OR EXISTS (SELECT FROM procurement.suppliers s WHERE s.tenant_id=i.tenant_id AND s.id=i.supplier_id
+             AND strpos(lower(s.name || ' ' || s.code),lower($4))>0))
+           AND (NOT $5::boolean OR (i.status='posted' AND
+             (procurement.invoice_json($1,i.id)->>'amountOutstanding')::numeric>0))
          ORDER BY i.business_date DESC, i.fiscal_year DESC, i.invoice_number DESC
          LIMIT $2 OFFSET $3`,
-        [auth.tenantId, query.limit ?? 50, query.offset ?? 0],
+        [auth.tenantId, query.limit ?? 50, query.offset ?? 0, query.search ?? '', query.outstanding === 'yes'],
       );
       return result.rows.map((row) => supplierInvoiceSchema.parse(row.invoice));
     });
@@ -418,6 +424,13 @@ export class ProcurementService {
   ) {
     this.requireIdempotencyKey(idempotencyKey);
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      if (input.gst || input.lineTaxes) {
+        if (!input.taxCodeId) throw new DomainError(400, 'INVALID_TAX_CODE', 'Choose a default tax code');
+        await client.query(
+          "SELECT set_config('erp.line_taxes',$1,true), set_config('erp.gst',$2,true)",
+          [JSON.stringify(input.lineTaxes ?? {}), input.gst ? JSON.stringify(input.gst) : ''],
+        );
+      }
       const result = await client.query(
         `SELECT procurement.post_invoice(
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14

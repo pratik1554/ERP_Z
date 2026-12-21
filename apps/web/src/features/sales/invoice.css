@@ -1,0 +1,54 @@
+.invoice-copy {
+  background: white;
+  color: #162743;
+  padding: 16px;
+  font: 14px/1.5 system-ui;
+  overflow-wrap: anywhere;
+}
+.invoice-copy header {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  border-bottom: 3px solid #107264;
+  padding-bottom: 16px;
+}
+.invoice-copy h2 {
+  font-size: 18px;
+  margin: 0 0 6px;
+}
+.invoice-copy table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.invoice-copy :is(th, td) {
+  padding: 8px 5px;
+  border-bottom: 1px solid #ccd6dd;
+  text-align: right;
+}
+.invoice-copy :is(th, td):first-child {
+  text-align: left;
+}
+.invoice-copy footer {
+  text-align: right;
+  break-inside: avoid;
+}
+.invoice-copy tr {
+  break-inside: avoid;
+}
+@media print {
+  body:has(.invoice-copy) :is(div, section):has(.invoice-copy) {
+    display: block !important;
+    position: static !important;
+    transform: none !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body:has(.invoice-copy) *:not(:has(.invoice-copy), .invoice-copy, .invoice-copy *) {
+    display: none !important;
+  }
+}

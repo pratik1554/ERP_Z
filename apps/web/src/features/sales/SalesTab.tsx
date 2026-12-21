@@ -1,3 +1,7 @@
+import { readLines } from './orderImport';
+import { downloadCsv } from '../../utils/csv';
+import { InvoicePrint } from './InvoicePrint';
+import { RegisterControls, useRegister } from './RegisterControls';
 import { useState } from 'react';
 import {
   Alert,
@@ -18,12 +22,9 @@ import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   cancelInvoiceRequestSchema,
-  createCustomerReceiptRequestSchema,
   createCustomerRequestSchema,
-  createInvoiceRequestSchema,
   createSalesOrderRequestSchema,
   createShipmentRequestSchema,
-  type Account,
   type CreateCustomerReceiptRequest,
   type CreateCustomerRequest,
   type CreateInvoiceRequest,
@@ -34,20 +35,14 @@ import {
   type Item,
   type SalesOrder,
   type SalesOrderStatus,
-  type Shipment,
   type TenantRole,
   type Warehouse,
 } from '@erp/contracts';
-import { TaxPicker } from '../taxes/TaxPicker';
+import { CreateInvoiceForm, CreateCustomerReceiptForm, CancelInvoiceModal } from './BillingForms';
+import { formatDecimal } from './decimal';
 import { api, errorMessage } from '../../api/client';
 import { usePostingKey } from '../../utils/idempotency';
 import { today, yearEnd } from '../../utils/dates';
-
-function formatDecimal(value: string): string {
-  if (!value.includes('.')) return value;
-  const trimmed = value.replace(/0+$/, '').replace(/\.$/, '');
-  return trimmed === '' || trimmed === '-0' ? '0' : trimmed;
-}
 
 function isPositiveDecimal(value: string): boolean {
   return /[1-9]/.test(value);
@@ -102,44 +97,48 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
     },
   });
 
+  const ordersRegister = useRegister();
   const ordersQuery = useQuery({
-    queryKey: ['sales-orders', tenantId],
+    queryKey: ['sales-orders', tenantId, ordersRegister.filter],
     queryFn: async () => {
       const { data, error } = await api.GET('/sales/sales-orders', {
-        params: { query: { limit: 25 } },
+        params: { query: { ...ordersRegister.query } },
       });
       if (error) throw error;
       return data;
     },
   });
 
+  const shipmentsRegister = useRegister();
   const shipmentsQuery = useQuery({
-    queryKey: ['sales-shipments', tenantId],
+    queryKey: ['sales-shipments', tenantId, shipmentsRegister.filter],
     queryFn: async () => {
       const { data, error } = await api.GET('/sales/shipments', {
-        params: { query: { limit: 25 } },
+        params: { query: { ...shipmentsRegister.query, unbilled: shipmentsRegister.filter.onlyOpen ? 'yes' : 'no' } },
       });
       if (error) throw error;
       return data;
     },
   });
 
+  const invoicesRegister = useRegister();
   const invoicesQuery = useQuery({
-    queryKey: ['sales-invoices', tenantId],
+    queryKey: ['sales-invoices', tenantId, invoicesRegister.filter],
     queryFn: async () => {
       const { data, error } = await api.GET('/sales/invoices', {
-        params: { query: { limit: 25 } },
+        params: { query: { ...invoicesRegister.query, outstanding: invoicesRegister.filter.onlyOpen ? 'yes' : 'no' } },
       });
       if (error) throw error;
       return data;
     },
   });
 
+  const receiptsRegister = useRegister();
   const receiptsQuery = useQuery({
-    queryKey: ['sales-customer-receipts', tenantId],
+    queryKey: ['sales-customer-receipts', tenantId, receiptsRegister.filter],
     queryFn: async () => {
       const { data, error } = await api.GET('/sales/customer-receipts', {
-        params: { query: { limit: 25 } },
+        params: { query: { ...receiptsRegister.query } },
       });
       if (error) throw error;
       return data;
@@ -316,7 +315,9 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
     mutationFn: async (input: CreateInvoiceRequest) => {
       const { data, error } = await api.POST('/sales/invoices', {
         params: { header: { 'Idempotency-Key': invoiceKey.current() } },
-        body: { ...input, taxCodeId: input.taxCodeId ?? null },
+        body: { shipmentId:input.shipmentId, businessDate:input.businessDate,dueDate:input.dueDate,
+          taxCodeId: input.taxCodeId ?? null, ...(input.gst?{gst:input.gst}:{}),
+          ...(input.lineTaxes?{lineTaxes:input.lineTaxes}:{}) },
       });
       if (error) throw error;
       return data;
@@ -392,9 +393,6 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
   const accounts = accountsQuery.data ?? [];
   const items = itemsQuery.data ?? [];
   const warehouses = warehousesQuery.data ?? [];
-  const invoicedShipmentIds = new Set(
-    invoices.filter((invoice) => invoice.status === 'posted').map((invoice) => invoice.shipmentId),
-  );
   const invoiceById = new Map(invoices.map((invoice) => [invoice.id, invoice]));
   const customerById = new Map(customers.map((customer) => [customer.id, customer]));
   const orderById = new Map(orders.map((order) => [order.id, order]));
@@ -443,6 +441,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
           </Button>
         </Group>
         <Divider my="sm" />
+        <RegisterControls label="Order number" register={ordersRegister} count={orders.length} openLabel="" />
         {ordersQuery.error ? <Alert color="red">{errorMessage(ordersQuery.error)}</Alert> : null}
         {orders.length > 0 ? (
           <Table withTableBorder striped highlightOnHover>
@@ -593,7 +592,8 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
             </Button>
           </Group>
           <Divider my="sm" />
-          {shipmentsQuery.error ? <Alert color="red">{errorMessage(shipmentsQuery.error)}</Alert> : null}
+          <RegisterControls label="Shipment number" register={shipmentsRegister} count={shipments.length} openLabel="Unbilled only" />
+        {shipmentsQuery.error ? <Alert color="red">{errorMessage(shipmentsQuery.error)}</Alert> : null}
           {shipments.length > 0 ? (
             <Table withTableBorder striped highlightOnHover>
               <Table.Thead>
@@ -655,6 +655,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
           </Button>
         </Group>
         <Divider my="sm" />
+        <RegisterControls label="Invoice number or customer" register={invoicesRegister} count={invoices.length} openLabel="Outstanding only" />
         {invoicesQuery.error ? <Alert color="red">{errorMessage(invoicesQuery.error)}</Alert> : null}
         {invoices.length > 0 ? (
           <Table withTableBorder striped highlightOnHover>
@@ -678,6 +679,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                     <Table.Td>
                       <Text size="sm" fw={600}>{invoice.fiscalYear}-{invoice.invoiceNumber}</Text>
                       <Text size="xs" c="dimmed">{invoice.businessDate}</Text>
+                      {customer && <InvoicePrint invoice={invoice} customer={customer} tenantId={tenantId}/>}
                     </Table.Td>
                     <Table.Td>{customer ? `${customer.code} — ${customer.name}` : invoice.customerId.slice(0, 8)}</Table.Td>
                     <Table.Td>{invoice.dueDate}</Table.Td>
@@ -729,12 +731,14 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
         ) : invoicesQuery.isLoading ? (
           <Text>Loading invoices…</Text>
         ) : (
-          <Text c="dimmed">No invoices yet. Invoice a shipment below to create receivables.</Text>
+          <Text c="dimmed">No invoices on this page. Check the search and filters.</Text>
         )}
+            <Divider my="sm" />
+            <Title order={4}>Customer receipts</Title>
+            <RegisterControls label="Receipt number" register={receiptsRegister} count={receipts.length} openLabel="" />
+            {receiptsQuery.error && <Alert color="red">{errorMessage(receiptsQuery.error)}</Alert>}
         {receipts.length > 0 ? (
           <>
-            <Divider my="sm" />
-            <Title order={4}>Recent customer receipts</Title>
             <Table withTableBorder striped>
               <Table.Thead>
                 <Table.Tr>
@@ -767,7 +771,7 @@ export function SalesTab({ tenantId, role }: { tenantId: string; role: TenantRol
             <Divider my="sm" />
             <div className="workspace-grid">
               <CreateInvoiceForm tenantId={tenantId} key={tenantId}
-                shipments={shipments.filter((shipment) => !invoicedShipmentIds.has(shipment.id) && isPositiveDecimal(shipment.billableTotal ?? '0'))}
+                shipments={shipments.filter((shipment) => !shipment.billed && isPositiveDecimal(shipment.billableTotal ?? '0'))}
                 pending={createInvoiceMutation.isPending}
                 onSubmit={async (input) => {
                   await createInvoiceMutation.mutateAsync(input);
@@ -1005,6 +1009,24 @@ function CreateSalesOrderForm({
       </div>
 
       <Stack gap="xs">
+        <Group>
+          <Button size="xs" variant="default" onClick={()=>downloadCsv('order-lines',[
+            ['SKU','Description','Quantity','Unit price'],
+            ...lines.map(l=>[items.find(item=>item.id===l.itemId)?.sku??'',l.description,l.quantity,l.unitPrice])
+          ])}>Export lines CSV</Button>
+          <label>Import lines · CSV / XLSX
+            <input type="file" accept=".csv,.xlsx" disabled={pending} onChange={async e=>{
+              const file=e.currentTarget.files?.[0]; e.currentTarget.value='';
+              if(!file)return;
+              try{
+                const imported=await readLines(file,items);
+                if(window.confirm('Replace draft lines with '+imported.length+' imported lines for review?')){
+                  setLines(imported); setFormError(undefined);
+                }
+              } catch(error){setFormError(error instanceof Error?error.message:'Import failed');}
+            }}/>
+          </label>
+        </Group>
         {lines.map((line, index) => (
           <Card key={index} withBorder padding="xs" radius="sm">
             <Group justify="space-between" mb={4}>
@@ -1370,266 +1392,6 @@ function CancelOrderModal({
           <Group justify="flex-end">
             <Button variant="subtle" onClick={onClose}>Keep order</Button>
             <Button color="red" loading={pending} onClick={() => void submit()}>Cancel order</Button>
-          </Group>
-        </Stack>
-      ) : null}
-    </Modal>
-  );
-}
-
-function CreateInvoiceForm({
-  tenantId, shipments,
-  pending,
-  onSubmit,
-}: {
-  tenantId: string;
-  shipments: Shipment[];
-  pending: boolean;
-  onSubmit: (input: CreateInvoiceRequest) => Promise<void>;
-}) {
-  const [taxCodeId,setTaxCodeId] = useState<string|null>(null);
-  const [shipmentId, setShipmentId] = useState('');
-  const [businessDate, setBusinessDate] = useState(today);
-  const [dueDate, setDueDate] = useState('');
-  const [formError, setFormError] = useState<string>();
-
-  const shipmentOptions = shipments.map((shipment) => ({
-    value: shipment.id,
-    label: `${shipment.fiscalYear}-${shipment.shipmentNumber} — ${shipment.businessDate} · ${formatDecimal(shipment.billableTotal ?? "0")} net`,
-  }));
-
-  const submit = async () => {
-    setFormError(undefined);
-    if (!shipmentId) {
-      setFormError('Choose a shipment to invoice');
-      return;
-    }
-    const parsed = createInvoiceRequestSchema.safeParse({
-      shipmentId,
-      businessDate,
-      dueDate: dueDate.trim() ? dueDate : null,
-      taxCodeId,
-    });
-    if (!parsed.success) {
-      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Invoice is invalid');
-      return;
-    }
-    try {
-      await onSubmit(parsed.data);
-      setShipmentId('');
-      setTaxCodeId(null);
-      setDueDate('');
-    } catch {
-      // Notification already shown by the mutation.
-    }
-  };
-
-  return (
-    <Stack gap="xs">
-      <Title order={4}>Invoice a shipment</Title>
-      <Text size="xs" c="dimmed">Due date defaults to the customer payment terms. Revenue uses account 4000.</Text>
-      <div className="form-grid">
-        <Select
-          label="Shipment"
-          placeholder="Select shipment"
-          data={shipmentOptions}
-          value={shipmentId || null}
-          onChange={(value) => setShipmentId(value ?? '')}
-          searchable
-        />
-        <TextInput
-          label="Invoice date"
-          type="date"
-          value={businessDate}
-          onChange={(event) => setBusinessDate(event.currentTarget.value)}
-        />
-        <TextInput
-          label="Due date (optional)"
-          type="date"
-          value={dueDate}
-          onChange={(event) => setDueDate(event.currentTarget.value)}
-        />
-      </div>
-      <TaxPicker tenantId={tenantId} date={businessDate} value={taxCodeId} onChange={setTaxCodeId}
-        lines={(shipments.find(s => s.id === shipmentId)?.lines ?? []).map(l => ({
-          quantity: l.billableQuantity ?? l.quantity, price: l.unitPrice,
-        }))} />
-      {shipments.length === 0 ? <Alert color="yellow">All shipments are already invoiced.</Alert> : null}
-      {formError ? <Alert color="red">{formError}</Alert> : null}
-      <div className="button-row">
-        <Button size="xs" loading={pending} onClick={() => void submit()}>Post invoice</Button>
-      </div>
-    </Stack>
-  );
-}
-
-function CreateCustomerReceiptForm({
-  invoices,
-  accounts,
-  initialInvoiceId,
-  pending,
-  onSubmit,
-}: {
-  invoices: Invoice[];
-  accounts: Account[];
-  initialInvoiceId: string;
-  pending: boolean;
-  onSubmit: (input: CreateCustomerReceiptRequest) => Promise<void>;
-}) {
-  const [invoiceId, setInvoiceId] = useState(initialInvoiceId);
-  const [accountId, setAccountId] = useState('');
-  const [businessDate, setBusinessDate] = useState(today);
-  const [amount, setAmount] = useState('');
-  const [reference, setReference] = useState('');
-  const [formError, setFormError] = useState<string>();
-
-  const invoiceOptions = invoices.map((invoice) => ({
-    value: invoice.id,
-    label: `${invoice.fiscalYear}-${invoice.invoiceNumber} — outstanding ${formatDecimal(invoice.amountOutstanding)}`,
-  }));
-  const accountOptions = accounts.map((account) => ({
-    value: account.id,
-    label: `${account.code} — ${account.name}`,
-  }));
-
-  const submit = async () => {
-    setFormError(undefined);
-    if (!invoiceId) {
-      setFormError('Choose an invoice');
-      return;
-    }
-    if (!accountId) {
-      setFormError('Choose the cash or bank account');
-      return;
-    }
-    const parsed = createCustomerReceiptRequestSchema.safeParse({
-      invoiceId,
-      businessDate,
-      accountId,
-      amount: amount.trim(),
-      reference: reference.trim() ? reference.trim() : null,
-    });
-    if (!parsed.success) {
-      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Customer receipt is invalid');
-      return;
-    }
-    try {
-      await onSubmit(parsed.data);
-      setAmount('');
-      setReference('');
-    } catch {
-      // Notification already shown by the mutation.
-    }
-  };
-
-  return (
-    <Stack gap="xs">
-      <Title order={4}>Record customer receipt</Title>
-      <Text size="xs" c="dimmed">Partial payments are allowed; overpayment is rejected by the server.</Text>
-      <div className="form-grid">
-        <Select
-          label="Invoice"
-          placeholder="Select invoice"
-          data={invoiceOptions}
-          value={invoiceId || null}
-          onChange={(value) => setInvoiceId(value ?? '')}
-          searchable
-        />
-        <Select
-          label="Paid into account"
-          placeholder="Select cash/bank account"
-          data={accountOptions}
-          value={accountId || null}
-          onChange={(value) => setAccountId(value ?? '')}
-          searchable
-        />
-        <TextInput
-          label="Receipt date"
-          type="date"
-          value={businessDate}
-          onChange={(event) => setBusinessDate(event.currentTarget.value)}
-        />
-        <TextInput
-          label="Amount"
-          inputMode="decimal"
-          value={amount}
-          onChange={(event) => setAmount(event.currentTarget.value)}
-          placeholder="100.00"
-        />
-        <TextInput
-          label="Reference (optional)"
-          value={reference}
-          onChange={(event) => setReference(event.currentTarget.value)}
-          placeholder="Cheque / UTR / bank reference"
-        />
-      </div>
-      {formError ? <Alert color="red">{formError}</Alert> : null}
-      <div className="button-row">
-        <Button size="xs" loading={pending} onClick={() => void submit()}>Post receipt</Button>
-      </div>
-    </Stack>
-  );
-}
-
-function CancelInvoiceModal({
-  invoice,
-  pending,
-  onSubmit,
-  onClose,
-}: {
-  invoice: Invoice | undefined;
-  pending: boolean;
-  onSubmit: (input: { businessDate: string; reason: string }) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [businessDate, setBusinessDate] = useState(today);
-  const [reason, setReason] = useState('');
-  const [formError, setFormError] = useState<string>();
-
-  const submit = async () => {
-    if (!invoice) return;
-    setFormError(undefined);
-    const parsed = cancelInvoiceRequestSchema.safeParse({ businessDate, reason: reason.trim() });
-    if (!parsed.success) {
-      setFormError(parsed.error.issues.map((issue) => issue.message).join('; ') || 'Cancellation is invalid');
-      return;
-    }
-    try {
-      await onSubmit(parsed.data);
-    } catch {
-      // Notification already shown by the mutation.
-    }
-  };
-
-  return (
-    <Modal
-      opened={invoice !== undefined}
-      onClose={onClose}
-      title={invoice ? `Cancel invoice ${invoice.fiscalYear}-${invoice.invoiceNumber}` : 'Cancel invoice'}
-      centered
-    >
-      {invoice ? (
-        <Stack>
-          <Text size="sm">
-            Cancelling posts a reversing journal and marks the invoice cancelled. Invoices with customer receipts cannot be cancelled.
-          </Text>
-          <TextInput
-            label="Cancellation date"
-            type="date"
-            value={businessDate}
-            onChange={(event) => setBusinessDate(event.currentTarget.value)}
-          />
-          <TextInput
-            label="Reason"
-            description="Stored in the append-only audit chain."
-            value={reason}
-            onChange={(event) => setReason(event.currentTarget.value)}
-            placeholder="Issued to the wrong customer"
-          />
-          {formError ? <Alert color="red">{formError}</Alert> : null}
-          <Group justify="flex-end">
-            <Button variant="subtle" onClick={onClose}>Keep invoice</Button>
-            <Button color="red" loading={pending} onClick={() => void submit()}>Cancel invoice</Button>
           </Group>
         </Stack>
       ) : null}

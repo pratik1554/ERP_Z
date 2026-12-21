@@ -2,6 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "globalPassThroughEnv": [
     "NODE_ENV",
+    "SWC_NATIVE_BINDING_CACHE",
     "DATABASE_URL",
     "WORKER_DATABASE_URL",
     "MIGRATION_DATABASE_URL",
@@ -25,6 +26,7 @@
       "persistent": true
     },
     "test": {
+      "cache": false,
       "dependsOn": ["^build"]
     },
     "typecheck": {

@@ -83,6 +83,13 @@ export class TaxesService {
         WHERE e.business_date BETWEEN $1 AND $2 AND a.code IN ('1300','2300')
       ), detail AS (
         SELECT id,direction,source_type AS "sourceType",source_id AS "sourceId",source_label AS "sourceLabel",
+          supplier_state AS "supplierState", supply_state AS "placeOfSupply",
+          CASE WHEN supply_state IS NOT NULL THEN
+            (CASE WHEN supply_state=supplier_state THEN round(tax_amount/2,6) ELSE 0 END)::text END cgst,
+          CASE WHEN supply_state IS NOT NULL THEN
+            (CASE WHEN supply_state=supplier_state THEN tax_amount-round(tax_amount/2,6) ELSE 0 END)::text END sgst,
+          CASE WHEN supply_state IS NOT NULL THEN
+            (CASE WHEN supply_state<>supplier_state THEN tax_amount ELSE 0 END)::text END igst,
           party,business_date::text AS "businessDate",tax_code AS "taxCode",tax_rate::text AS "taxRate",
           taxable_amount::text AS "taxableAmount",tax_amount::text AS "taxAmount",
           journal_entry_id AS "journalEntryId",reversal_of AS "reversalOf"

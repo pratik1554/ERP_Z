@@ -1,3 +1,4 @@
+import { downloadCsv } from '../../utils/csv';
 import { useState } from 'react';
 import {
   Alert,
@@ -59,6 +60,25 @@ export function TaxesTab({ tenantId, role }: { tenantId: string; role: TenantRol
       });
       if (error) throw error;
       return data;
+    },
+  });
+  const exporter=useMutation({
+    mutationFn:async()=>{
+      const rows:Parameters<typeof downloadCsv>[1]=[['Date','Direction','Type','Reference','Party','Code','Rate','Base','Tax','Supplier state','Place of supply','CGST','SGST','IGST','Reversal of','Ledger ID']];
+      const seen=new Set<string>();
+      let count:number|undefined;
+      do {
+        const {data:batch,error}=await api.GET('/taxes/report',{params:{query:{from,to,limit:100,offset:seen.size}}});
+        if(error) throw error;
+        count??=batch.count;
+        if(count!==batch.count || (!batch.entries.length && count>seen.size)) throw Error('Register changed. Retry export.');
+        for(const e of batch.entries){
+          if(seen.has(e.id)) throw Error('Register changed. Retry export.');
+          seen.add(e.id);
+          rows.push([e.businessDate,e.direction,e.sourceType,e.sourceLabel,e.party,e.taxCode,e.taxRate,e.taxableAmount,e.taxAmount,e.supplierState,e.placeOfSupply,e.cgst,e.sgst,e.igst,e.reversalOf,e.id]);
+        }
+      } while(seen.size<count);
+      downloadCsv('tax-register-'+from+'-'+to,rows);
     },
   });
   const save = useMutation({
@@ -150,6 +170,9 @@ export function TaxesTab({ tenantId, role }: { tenantId: string; role: TenantRol
             </Button>
           </Group>
         </Group>
+        <Button variant="light" my="sm" disabled={!valid} loading={exporter.isPending}
+          onClick={()=>exporter.mutate()}>Export tax register CSV</Button>
+        {exporter.error && <Alert color="red">{errorMessage(exporter.error)}</Alert>}
         {!valid && <Alert color="yellow">Choose a valid date range.</Alert>}
         {report.error && <Alert color="red">{errorMessage(report.error)}</Alert>}
         {report.isLoading && <Text>Loading tax register…</Text>}
@@ -209,6 +232,8 @@ export function TaxesTab({ tenantId, role }: { tenantId: string; role: TenantRol
                       </Table.Td>
                       <Table.Td>
                         {e.taxCode} · {display(e.taxRate)}%
+                        {e.placeOfSupply && <Text size="xs">{e.supplierState} → {e.placeOfSupply} · {e.supplierState===e.placeOfSupply
+                          ? 'CGST '+e.cgst+' · SGST '+e.sgst : 'IGST '+e.igst}</Text>}
                       </Table.Td>
                       <Table.Td className="numeric-cell">{display(e.taxableAmount)}</Table.Td>
                       <Table.Td className="numeric-cell">{display(e.taxAmount)}</Table.Td>

@@ -121,7 +121,7 @@ async function totals() {
   expect(res.statusCode, res.body).toBe(200);
   return JSON.parse(res.body);
 }
-async function source(purchase: boolean, key: string, service = false) {
+async function source(purchase: boolean, key: string, service = false, mixed = false) {
   const base = purchase ? '/api/v1/procurement/purchase-orders' : '/api/v1/sales/sales-orders';
   const quantity = purchase ? '4' : '3';
   const order = await create(
@@ -139,6 +139,7 @@ async function source(purchase: boolean, key: string, service = false) {
           quantity,
           unitPrice: purchase ? '10' : '20',
         },
+        ...(mixed ? [{itemId:null,description:'Second line',quantity:'1',unitPrice:'100'}] : []),
       ],
     },
     key + '-order',
@@ -156,6 +157,7 @@ async function source(purchase: boolean, key: string, service = false) {
           quantity,
           warehouseId: service ? null : seedIds.warehouseMainA,
         },
+        ...(mixed ? [{orderLineId:order.order.lines[1].id,quantity:"1",warehouseId:null}] : []),
       ],
     },
     key + '-source',
@@ -200,7 +202,7 @@ describe('Tax management', () => {
     const receipt = await source(true, 'purchase');
     receiptId = receipt.id;
     const url = '/api/v1/procurement/invoices';
-    const body = { receiptId, supplierReference: 'BUY-1', businessDate: day, dueDate: null, taxCodeId };
+    const body = { receiptId, supplierReference: 'BUY-1', businessDate: day, dueDate: null, taxCodeId, gst: {supplier:'27',place:'27'} };
     expect(
       JSON.parse((await post(url, accountantToken, { ...body, businessDate: '2026-12-09' }, 'early')).body)
         .code,
@@ -218,6 +220,9 @@ describe('Tax management', () => {
       amountOutstanding: '44.000000',
     });
     expect(invoice.lines[0].taxAmount).toBe('4.000000');
+    expect(JSON.parse((await get(url+'?outstanding=yes&search=buy-1',auditorToken)).body)).toMatchObject([{id:invoice.id}]);
+    expect(JSON.parse((await get(url+'?search=unmatched',auditorToken)).body)).toEqual([]);
+    expect((await totals()).entries[0]).toMatchObject({cgst:'2.000000',sgst:'2.000000',igst:'0'});
     const amounts = await migrationPool.query(
       `SELECT a.code,(l.debit-l.credit)::text net FROM finance.journal_lines l
       JOIN finance.accounts a ON a.id=l.account_id WHERE l.entry_id=$1 ORDER BY a.code`,
@@ -502,5 +507,29 @@ describe('Tax management', () => {
     );
     expect(result.autoMatched).toBe(2);
     expect(await count()).toBe(before);
+  });
+
+  it('groups mixed rates and reverses the original interstate components',async()=>{
+    const extra=await create(rates,{...setup,code:'SECOND',rate:'5'},'second-rate',adminToken);
+    for(const purchase of [true,false]){
+      const key='mixed-'+purchase;
+      const doc=await source(purchase,key,true,true);
+      const url='/api/v1/'+(purchase?'procurement':'sales')+'/invoices';
+      const body={...(purchase?{receiptId:doc.id,supplierReference:key}:{shipmentId:doc.id}),
+        businessDate:'2026-12-12', dueDate:null,taxCodeId,gst:{supplier:'27',place:'29'},
+        lineTaxes:{[doc.lines[1].id]:extra.taxCodeId}};
+      const {invoice}=await create(url,body,key);
+      expect(invoice.lines[1].taxAmount).toBe('5.000000');
+      expect(invoice.lines[0].taxAmount).toBe(purchase?'4.000000':'6.000000');
+      expect(invoice.taxAmount).toBe(purchase?'9.000000':'11.000000');
+      const early=await post(url+'/'+invoice.id+'/cancel',accountantToken,{businessDate:'2026-12-11',reason:'Backdated reversal'});
+      expect(early.statusCode).toBeGreaterThanOrEqual(400);
+      expect(early.statusCode).toBeLessThan(500);
+      const cancel=await post(url+'/'+invoice.id+'/cancel',accountantToken,{businessDate:'2026-12-22',reason:'Mixed reversal'});
+      expect(cancel.statusCode,cancel.body).toBe(200);
+      const items=(await totals()).entries.filter((e:{sourceId:string})=>e.sourceId===invoice.id);
+      expect(items).toHaveLength(4);
+      for (const item of items) expect(item).toMatchObject({igst:item.taxAmount,cgst:'0',sgst:'0'});
+    }
   });
 });

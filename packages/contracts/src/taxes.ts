@@ -7,6 +7,13 @@ const percentage = z
     /^(?:(?:0|[1-9]\d?)(?:\.\d{1,4})?|100(?:\.0{1,4})?)$/,
     'Enter a percentage from 0 to 100 with up to four decimals',
   );
+// Domestic, ordinary goods only. Excludes UTGST jurisdictions and special supplies.
+const state = z.enum(['01','02','03','05','06','07','08','09','10','11','12','13','14','15','16','17','18','19','20','21','22','23','24','27','29','30','32','33','34','36','37']);
+export const invoiceTaxOptions = {
+  gst: z.strictObject({supplier:state, place:state}).optional(),
+  lineTaxes: z.record(z.uuid(),z.uuid()).optional(),
+};
+
 export const taxFields = {
   taxCodeId: z.uuid().nullable().default(null),
   taxCode: z.string().nullable().default(null),
@@ -61,6 +68,11 @@ const entry = z.object({
   sourceId: z.uuid(),
   sourceLabel: z.string(),
   party: z.string(),
+  supplierState: z.string().nullable(),
+  placeOfSupply: z.string().nullable(),
+  cgst: signedMoneySchema.nullable(),
+  sgst: signedMoneySchema.nullable(),
+  igst: signedMoneySchema.nullable(),
   businessDate: z.iso.date(),
   taxCode: z.string(),
   taxRate: percentage,

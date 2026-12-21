@@ -173,7 +173,7 @@ describe('Master data maintenance', () => {
     expect(profile).toMatchObject({ id: seedIds.tenantA, baseCurrency: 'INR' });
     const body = {
       expectedVersion: profile.version,
-      legalName: 'Acme Distribution Pvt Ltd',
+      legalName: 'Acme Distribution Pvt Ltd', approvalThreshold: '1500.000000',
       taxId: '27AAACA1234A1Z0',
       addressLine1: '12 Market Road',
       city: 'Pune',
@@ -183,7 +183,7 @@ describe('Master data maintenance', () => {
     };
     const updated = await request('PATCH', '/api/v1/tenant', adminToken, body);
     expect(updated.statusCode, updated.body).toBe(200);
-    expect(updated.json()).toMatchObject({ legalName: 'Acme Distribution Pvt Ltd', city: 'Pune' });
+    expect(updated.json()).toMatchObject({ legalName: 'Acme Distribution Pvt Ltd', approvalThreshold: '1500.000000', city: 'Pune' });
     const denied = await request('PATCH', '/api/v1/tenant', accountantToken, {
       expectedVersion: updated.json().version,
       legalName: 'Not allowed',

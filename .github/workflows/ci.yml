@@ -21,4 +21,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: npm ci --prefix e2e --ignore-scripts
+      - run: node e2e/smoke.mjs
       - run: pnpm audit --prod --audit-level=high

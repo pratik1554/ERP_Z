@@ -12,6 +12,8 @@
     "build:packages": "turbo run build --filter=./packages/* --filter=./modules/*",
     "dev": "pnpm build:packages && pnpm --filter @erp/api build && pnpm --filter @erp/web generate:api && turbo run dev --parallel",
     "dev:embedded": "pnpm build:packages && node packages/testing/dist/dev-database.js",
+    "local:backup": "node packages/testing/dist/backup.js backup",
+    "local:restore": "node packages/testing/dist/backup.js restore",
     "local:start": "node packages/testing/dist/local.js start",
     "local:status": "node packages/testing/dist/local.js status",
     "local:stop": "node packages/testing/dist/local.js stop",

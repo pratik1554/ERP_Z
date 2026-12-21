@@ -107,6 +107,8 @@ export const databaseErrorCodes: Record<string, { status: number; detail: string
   PAYMENT_OVERPAYMENT: { status: 422, detail: 'Payment exceeds the outstanding invoice amount' },
   INVOICE_HAS_PAYMENTS: { status: 409, detail: 'An invoice with supplier payments cannot be cancelled' },
   SHIPMENT_NOT_FOUND: { status: 404, detail: 'Shipment not found' },
+  SECOND_APPROVER_REQUIRED: { status: 403, detail: 'A different user must approve this order under company policy' },
+  CREDIT_LIMIT_EXCEEDED: { status: 409, detail: 'Invoice exceeds the customer credit limit. Collect payment or review the limit.' },
   SHIPMENT_ALREADY_INVOICED: { status: 409, detail: 'This shipment has already been invoiced' },
   INVALID_DUE_DATE: { status: 422, detail: 'Due date must not be before the invoice date' },
   ADJUSTMENT_FORBIDDEN: { status: 403, detail: 'Only administrators and accountants can post adjustments' },

@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { preview } from '../src/features/taxes/preview';
 import { TaxesTab } from '../src/features/taxes/TaxesTab';
-import { TaxPicker } from '../src/features/taxes/TaxPicker';
+import { TaxPicker, useTaxDetail } from '../src/features/taxes/TaxPicker';
 import type { ReactNode } from 'react';
 
 function render(node: ReactNode) {
@@ -66,16 +66,12 @@ describe('Tax workspace', () => {
     expect(preview([{ quantity: '4', price: '25' }], '7.8125').total).toBe('107.812500');
   });
   it('uses inclusive effective dates and warns on an expired selection', () => {
-    const picker = (date: string) =>
-      render(
-        <TaxPicker
-          tenantId="test"
-          value="a"
-          date={date}
-          onChange={() => {}}
-          lines={[{ quantity: '2', price: '10' }]}
-        />,
-      );
+    function Fixture({date}:{date:string}){
+      const detail=useTaxDetail();
+      return <TaxPicker tenantId="test" date={date} detail={detail} value="a" onChange={()=>{}}
+        lines={[{id:'line',description:'Line',quantity:'2',price:'10'}]}/>;
+    }
+    const picker = (date:string)=>render(<Fixture date={date}/>);
     expect(picker('2026-12-10')).toContain('Total 22');
     expect(picker('2026-12-11')).toContain('Total 23');
     expect(picker('2026-11-30')).toContain('Select a valid rate');

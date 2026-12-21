@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Alert, Badge, Button, Card, Group, Modal, Select, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { Checkbox, Alert, Badge, Button, Card, Group, Modal, Select, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { GoodsReceipt, Supplier, SupplierInvoice } from '@erp/contracts';
-import { TaxPicker } from '../taxes/TaxPicker';
+import { TaxPicker, useTaxDetail } from '../taxes/TaxPicker';
 import { api, errorMessage } from '../../api/client';
 
 type Action = { kind: 'bill'; receipt: GoodsReceipt } | { kind: 'pay' | 'cancel'; invoice: SupplierInvoice };
@@ -20,11 +20,14 @@ export function Payables({ tenantId, suppliers, canWrite }: {
   const cache = useQueryClient();
   const [asOf, setAsOf] = useState(today);
   const [page, setPage] = useState(0);
+  const [search,setSearch]=useState('');
+  const [openOnly,setOpenOnly]=useState(false);
   const [tab, setTab] = useState('invoices');
   const [action, setAction] = useState<Action>();
   const [key, setKey] = useState('');
   const [date, setDate] = useState(today);
   const [reference, setReference] = useState('');
+  const detail = useTaxDetail();
   const [taxCodeId,setTaxCodeId] = useState<string|null>(null);
   const [due, setDue] = useState('');
   const [amount, setAmount] = useState('');
@@ -40,9 +43,9 @@ export function Payables({ tenantId, suppliers, canWrite }: {
     },
   });
   const invoices = useQuery({
-    queryKey: ['ap-invoices', tenantId, offset], enabled: tab === 'invoices',
+    queryKey: ['ap-invoices', tenantId, offset,search,openOnly], enabled: tab === 'invoices',
     queryFn: async () => {
-      const { data, error } = await api.GET('/procurement/invoices', { params: { query: { limit, offset } } });
+      const { data, error } = await api.GET('/procurement/invoices', { params: { query: { limit, offset, search, outstanding:openOnly?'yes':'no' } } });
       if (error) throw error;
       return data;
     },
@@ -77,7 +80,7 @@ export function Payables({ tenantId, suppliers, canWrite }: {
       const params = { header: { 'Idempotency-Key': key } };
       if (target.kind === 'bill') {
         const { error } = await api.POST('/procurement/invoices', { params, body: {
-          receiptId: target.receipt.id, supplierReference: reference.trim(), businessDate: date, dueDate: due || null, taxCodeId,
+          receiptId: target.receipt.id, supplierReference: reference.trim(), businessDate: date, dueDate: due || null, taxCodeId, ...detail.fields(),
         } });
         if (error) throw error;
       } else if (target.kind === 'pay') {
@@ -108,7 +111,7 @@ export function Payables({ tenantId, suppliers, canWrite }: {
     setKey(crypto.randomUUID());
     setReference('');
     setDue('');
-    setTaxCodeId(null);
+    detail.reset(); setTaxCodeId(null);
     setAccount('');
     const source = target.kind === 'bill' ? target.receipt : target.invoice;
     setDate(today() < source.businessDate ? source.businessDate : today());
@@ -131,6 +134,12 @@ export function Payables({ tenantId, suppliers, canWrite }: {
           <Tabs.Tab value="payments">Payments</Tabs.Tab>
         </Tabs.List>
       </Tabs>
+      {tab==='invoices' && <Group align="end" my="sm">
+        <TextInput label="Invoice, reference or supplier" type="search" maxLength={100}
+          value={search} onChange={e=>{setSearch(e.currentTarget.value);setPage(0);}}/>
+        <Checkbox label="Outstanding supplier invoices" checked={openOnly}
+          onChange={e=>{setOpenOnly(e.currentTarget.checked);setPage(0);}}/>
+      </Group>}
       {active.error && <Alert color="red">{errorMessage(active.error)}</Alert>}
       <Table.ScrollContainer minWidth={760}>
         <Table striped highlightOnHover>
@@ -208,8 +217,8 @@ export function Payables({ tenantId, suppliers, canWrite }: {
             <Text fw={600}>{supplier(action.receipt.supplierId)} · Receipt {action.receipt.fiscalYear}-{action.receipt.receiptNumber}</Text>
             {action.receipt.lines.map((l) => <Text size="sm" key={l.id}>{l.description} · {money(l.quantity)} × {money(l.unitCost)}
               {l.warehouseId ? ' · 2100' : ' · 5100'}</Text>)}
-            <TaxPicker tenantId={tenantId} date={date} value={taxCodeId} onChange={setTaxCodeId}
-              lines={action.receipt.lines.map(line => ({quantity:line.quantity,price:line.unitCost}))} />
+            <TaxPicker detail={detail} tenantId={tenantId} date={date} value={taxCodeId} onChange={setTaxCodeId}
+              lines={action.receipt.lines.map(line => ({id:line.id,description:line.description,quantity:line.quantity,price:line.unitCost}))} />
             <Text size="sm" c="dimmed">Warehouse items clear 2100. Other purchases post to 5100.</Text>
           </> : <Text fw={600}>{supplier(action.invoice.supplierId)} · {action.invoice.supplierReference} ·
             {' '}{money(action.invoice.amountOutstanding)} {action.invoice.currency} outstanding</Text>}

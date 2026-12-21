@@ -1,3 +1,5 @@
+import { translate } from './translation';
+import { downloadCsv } from '../../utils/csv';
 import { useState } from 'react';
 import {
   Alert,
@@ -48,11 +50,39 @@ export function ReportsTab({ tenantId }: { tenantId: string; role: TenantRole })
     },
   });
 
+  const [currency,setCurrency]=useState('');
+  const [rate,setRate]=useState('');
   const profitAndLoss = profitAndLossQuery.data;
   const balanceSheet = balanceSheetQuery.data;
 
   return (
     <Stack>
+      {profitAndLoss && <>
+        <Group justify="space-between">
+          <Title order={3}>Financial overview</Title>
+          <Text size="sm">{range.from} – {range.to}</Text>
+          <Button variant="light" onClick={()=>downloadCsv('profit-loss-'+range.from+'-'+range.to,[
+            ['From','To','Revenue','Expenses','Net income'],
+            [range.from,range.to,profitAndLoss.totals.revenue,profitAndLoss.totals.expenses,profitAndLoss.totals.netIncome],
+            [],['Code','Account',profitAndLoss.currency],
+            ...[...profitAndLoss.revenue,...profitAndLoss.expenses].map(row=>[row.code,row.name,row.amount])
+          ])}>Export summary CSV</Button>
+        </Group>
+        <Group align="end">
+          <TextInput label="Comparison currency" placeholder="USD" value={currency} maxLength={3}
+            onChange={e=>setCurrency(e.currentTarget.value.toUpperCase())}/>
+          <TextInput label={'Comparison units per '+profitAndLoss.currency} value={rate}
+            onChange={e=>setRate(e.currentTarget.value)} placeholder="Exchange rate"/>
+          <Text size="xs" c="dimmed">Indicative conversion only. Journals remain in {profitAndLoss.currency}.</Text>
+        </Group>
+        <SimpleGrid cols={{base:1,sm:3}}>
+          {[['Revenue',profitAndLoss.totals.revenue],['Expenses',profitAndLoss.totals.expenses],['Net income',profitAndLoss.totals.netIncome]].map(([name,value])=>
+            <Card withBorder key={name}><Text c="dimmed" size="sm">{name}</Text>
+              <Text size="xl" fw={700} className="numeric-cell">{profitAndLoss.currency} {value}</Text>
+              {value && /^[A-Z]{3}$/.test(currency) && currency!==profitAndLoss.currency && rate &&
+                <Text size="sm">{currency} {translate(value,rate)??'Check rate'}</Text>}</Card>)}
+        </SimpleGrid>
+      </>}
       <Card withBorder shadow="xs">
         <Group justify="space-between" align="flex-end">
           <div>

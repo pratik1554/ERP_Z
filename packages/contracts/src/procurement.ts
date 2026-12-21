@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { taxFields } from './taxes.js';
+import { taxFields, invoiceTaxOptions } from './taxes.js';
 import { positiveMoneySchema, unsignedMoneySchema } from './money.js';
 import { expectedVersionField, profileEntityFields, profileUpdateFields } from './master-data.js';
 
@@ -209,6 +209,7 @@ export const createSupplierInvoiceRequestSchema = z
     supplierReference: z.string().trim().min(1).max(100),
     businessDate: z.iso.date(),
     dueDate: z.iso.date().nullable(),
+    ...invoiceTaxOptions,
     taxCodeId: z.uuid().nullable().optional(),
   })
   .superRefine((invoice, context) => {
@@ -276,6 +277,8 @@ export const cancelSupplierInvoiceRequestSchema = z.object({
 });
 
 export const supplierInvoiceListQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  outstanding: z.enum(['yes','no']).optional(),
   offset: z.coerce.number().int().min(0).max(2147483647).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });

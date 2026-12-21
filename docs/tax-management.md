@@ -1,6 +1,6 @@
 # Tax management
 
-Back up the target database, apply migrations in order through 012 with `pnpm migrate` and deploy the matching API and web builds together. Verify account 1300 (input tax, asset) and 2300 (output tax, liability). Existing invoices retain their original totals with zero tax. Downgrade removes schedules and is blocked once the tax ledger contains entries. Use the backup for a complete rollback.
+Back up the target database, apply migrations in order through 020 with `pnpm migrate` and deploy the matching API and web builds together. Verify account 1300 (input tax, asset) and 2300 (output tax, liability). Existing invoices retain their original totals with zero tax. Downgrade removes schedules and is blocked once the tax ledger contains entries. Use the backup for a complete rollback.
 
 ## Set up rates
 
@@ -10,7 +10,7 @@ Back up the target database, apply migrations in order through 012 with `pnpm mi
 
 ## Postings and review
 
-Prices exclude tax. One percentage applies to every invoice line. The system rounds each line's tax to six decimal places before summing. Rates range from 0 to 100 percent with up to four decimal places. The model assumes fully recoverable purchase tax.
+Prices exclude tax. A default rate applies to the invoice. A line can override it by source line ID. See [release controls](release-controls.md) for GST scope and examples. The system rounds each line's tax to six decimal places before summing. Rates range from 0 to 100 percent with up to four decimal places. The model assumes fully recoverable purchase tax.
 
 - Sales invoices debit receivables for the gross amount and credit revenue and 2300 separately.
 - Supplier invoices credit payables for the gross amount. The net purchase clears 2100 for warehouse receipts or debits 5100 for other purchases. Input tax debits 1300.

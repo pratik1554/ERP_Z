@@ -29,6 +29,7 @@ const kinds: { value: Kind; label: string }[] = [
   { value: 'warehouses', label: 'Warehouses' },
 ];
 interface Row {
+  values: Record<string, unknown>;
   id: string;
   code: string;
   name: string;
@@ -72,7 +73,7 @@ function TenantProfileCard({ tenantId, canEdit }: { tenantId: string; canEdit: b
     const p = profile.data;
     if (p) {
       setFields({
-        name: p.name, legalName: show(p.legalName), taxId: show(p.taxId), email: show(p.email),
+        approvalThreshold: show(p.approvalThreshold), name: p.name, legalName: show(p.legalName), taxId: show(p.taxId), email: show(p.email),
         phone: show(p.phone), addressLine1: show(p.addressLine1), addressLine2: show(p.addressLine2),
         city: show(p.city), state: show(p.state), postalCode: show(p.postalCode), country: show(p.country),
       });
@@ -103,6 +104,7 @@ function TenantProfileCard({ tenantId, canEdit }: { tenantId: string; canEdit: b
     ['email', 'Email'], ['phone', 'Phone'], ['addressLine1', 'Address line 1'],
     ['addressLine2', 'Address line 2'], ['city', 'City'], ['state', 'State'],
     ['postalCode', 'Postal code'], ['country', 'Country (2 letters)'],
+    ['approvalThreshold', 'Independent order approval from (blank to disable)'],
   ];
   return (
     <Card>
@@ -267,22 +269,22 @@ function MasterRecordsCard({ tenantId, canEdit }: { tenantId: string; canEdit: b
         const { data, error } = await api.GET('/sales/customers');
         if (error) throw error;
         rows.push(...data.map((c) => ({ id: c.id, code: c.code, name: c.name, isActive: c.isActive, version: c.version,
-          detail: [c.email, c.city, c.taxId].filter(Boolean).join(' · ') })));
+          values: c, detail: [c.email, c.city, c.taxId].filter(Boolean).join(' · ') })));
       } else if (kind === 'suppliers') {
         const { data, error } = await api.GET('/procurement/suppliers');
         if (error) throw error;
         rows.push(...data.map((s) => ({ id: s.id, code: s.code, name: s.name, isActive: s.isActive, version: s.version,
-          detail: [s.email, s.city, s.taxId].filter(Boolean).join(' · ') })));
+          values: s, detail: [s.email, s.city, s.taxId].filter(Boolean).join(' · ') })));
       } else if (kind === 'items') {
         const { data, error } = await api.GET('/inventory/items');
         if (error) throw error;
         rows.push(...data.map((i) => ({ id: i.id, code: i.sku, name: i.name, isActive: i.isActive, version: i.version,
-          detail: [i.category, i.hsnSac, i.unit].filter(Boolean).join(' · ') })));
+          values: i, detail: [i.category, i.hsnSac, i.unit].filter(Boolean).join(' · ') })));
       } else {
         const { data, error } = await api.GET('/inventory/warehouses');
         if (error) throw error;
         rows.push(...data.map((w) => ({ id: w.id, code: w.code, name: w.name, isActive: w.isActive, version: w.version,
-          detail: [w.city, w.state, w.phone].filter(Boolean).join(' · ') })));
+          values: w, detail: [w.city, w.state, w.phone].filter(Boolean).join(' · ') })));
       }
       return rows;
     },
@@ -303,7 +305,8 @@ function MasterRecordsCard({ tenantId, canEdit }: { tenantId: string; canEdit: b
     onSuccess: async () => {
       editKey.rotate();
       setEditing(undefined);
-      await cache.invalidateQueries({ queryKey: ['master-records'] });
+      await Promise.all(['master-records','sales-customers','suppliers','inventory-items','inventory-warehouses']
+        .map(name=>cache.invalidateQueries({queryKey:[name]})));
       notifications.show({ color: 'green', message: 'Record updated' });
     },
     onError: (error) => notifications.show({ color: 'red', title: 'Could not update record', message: errorMessage(error) }),
@@ -315,6 +318,7 @@ function MasterRecordsCard({ tenantId, canEdit }: { tenantId: string; canEdit: b
         ? [
             { key: 'name', label: 'Name', value: row.name },
             { key: 'email', label: 'Email', value: '' },
+            ...(kind==='customers'?[{key:'creditLimit',label:'Credit limit (blank for unlimited)',value:''}]:[]),
             { key: 'phone', label: 'Phone', value: '' },
             { key: 'taxId', label: 'Tax ID (GSTIN)', value: '' },
             { key: 'city', label: 'City', value: '' },
@@ -335,6 +339,7 @@ function MasterRecordsCard({ tenantId, canEdit }: { tenantId: string; canEdit: b
               { key: 'state', label: 'State', value: '' },
               { key: 'phone', label: 'Phone', value: '' },
             ];
+    for (const field of fields) field.value = String(row.values[field.key] ?? '');
     setEditing({ row, fields, active: row.isActive });
   }
   const rows = query.data ?? [];
@@ -396,7 +401,7 @@ function MasterRecordsCard({ tenantId, canEdit }: { tenantId: string; canEdit: b
                   expectedVersion: editing.row.version,
                   body: {
                     isActive: editing.active,
-                    ...Object.fromEntries(editing.fields.map((f) => [f.key, f.value.trim() === '' ? null : f.value.trim()])),
+                    ...Object.fromEntries(editing.fields.filter(f=>f.value.trim()!==String(editing.row.values[f.key]??"")).map((f) => [f.key, f.value.trim() === '' ? null : f.value.trim()])),
                   },
                 })
               }

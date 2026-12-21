@@ -1,3 +1,4 @@
+import { unsignedMoneySchema } from './money.js';
 import { z } from 'zod';
 
 const nullStr = (max: number) => z.string().trim().max(max).nullable();
@@ -35,6 +36,7 @@ export const expectedVersionField = {
 export const tenantProfileSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  approvalThreshold: unsignedMoneySchema.nullable(),
   baseCurrency: z.string().length(3),
   timezone: z.string(),
   legalName: nullStr(200),
@@ -46,6 +48,7 @@ export const tenantProfileSchema = z.object({
 
 export const updateTenantProfileRequestSchema = z.object({
   ...expectedVersionField,
+  approvalThreshold: unsignedMoneySchema.nullable().optional(),
   name: z.string().trim().min(1).max(160).optional(),
   legalName: optNullStr(200),
   email: z.email().max(254).nullable().optional(),

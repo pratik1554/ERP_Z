@@ -145,10 +145,11 @@ export class SalesService {
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
       const result = await client.query(
         `${SALES_ORDER_SELECT}
+         WHERE ($3::text = '' OR strpos(o.fiscal_year::text || '-' || o.order_number::text, $3) > 0)
          GROUP BY o.id
          ORDER BY o.business_date DESC, o.fiscal_year DESC, o.order_number DESC
-         LIMIT $1`,
-        [query.limit ?? 50],
+         LIMIT $1 OFFSET $2`,
+        [query.limit ?? 50, query.offset ?? 0, query.search ?? ''],
       );
       return result.rows.map(mapSalesOrder);
     });
@@ -340,6 +341,8 @@ export class SalesService {
       const result = await client.query(
         `SELECT s.id, s.shipment_number, s.fiscal_year, s.order_id, s.business_date,
                 s.notes, s.created_by, s.created_at,
+                EXISTS (SELECT FROM sales.invoices inv WHERE inv.tenant_id=s.tenant_id
+                  AND inv.shipment_id=s.id AND inv.status='posted') AS billed,
                 sum(round(net.quantity*net.unit_price,6))::text AS billable_total,
                 jsonb_agg(jsonb_build_object(
                   'id', l.id,
@@ -356,14 +359,18 @@ export class SalesService {
          JOIN sales.shipment_lines l
            ON l.tenant_id = s.tenant_id AND l.shipment_id = s.id
          JOIN adjustments.net_shipments net ON net.tenant_id=l.tenant_id AND net.id=l.id
+         WHERE ($3::text = '' OR strpos(s.fiscal_year::text || '-' || s.shipment_number::text, $3) > 0) AND (NOT $4::boolean OR NOT EXISTS (
+           SELECT FROM sales.invoices inv WHERE inv.tenant_id=s.tenant_id
+             AND inv.shipment_id=s.id AND inv.status='posted'))
          GROUP BY s.id
          ORDER BY s.business_date DESC, s.fiscal_year DESC, s.shipment_number DESC
-         LIMIT $1`,
-        [query.limit ?? 50],
+         LIMIT $1 OFFSET $2`,
+        [query.limit ?? 50, query.offset ?? 0, query.search ?? '', query.unbilled === 'yes'],
       );
       return result.rows.map((row) => shipmentSchema.parse({
         id: row.id,
         shipmentNumber: Number(row.shipment_number),
+        billed:row.billed,
         billableTotal: row.billable_total,
         fiscalYear: Number(row.fiscal_year),
         orderId: row.order_id,
@@ -381,9 +388,14 @@ export class SalesService {
       const result = await client.query(
         `SELECT sales.invoice_json($1, i.id) AS invoice
          FROM sales.invoices i
+         WHERE ($4::text = '' OR strpos(i.fiscal_year::text || '-' || i.invoice_number::text, $4) > 0 OR EXISTS (
+           SELECT FROM sales.customers c WHERE c.tenant_id=i.tenant_id AND c.id=i.customer_id
+           AND strpos(lower(c.name || ' ' || c.code),lower($4)) > 0))
+         AND (NOT $5::boolean OR (i.status='posted' AND
+           (sales.invoice_json($1,i.id)->>'amountOutstanding')::numeric > 0))
          ORDER BY i.business_date DESC, i.fiscal_year DESC, i.invoice_number DESC
-         LIMIT $2`,
-        [auth.tenantId, query.limit ?? 50],
+         LIMIT $2 OFFSET $3`,
+        [auth.tenantId, query.limit ?? 50, query.offset ?? 0, query.search ?? '', query.outstanding === 'yes'],
       );
       return result.rows.map((row) => invoiceSchema.parse(row.invoice));
     });
@@ -408,6 +420,13 @@ export class SalesService {
   ) {
     this.requireIdempotencyKey(idempotencyKey);
     return withTenantTransaction(this.pool, auth.tenantId, async (client) => {
+      if (input.gst || input.lineTaxes) {
+        if (!input.taxCodeId) throw new DomainError(400, 'INVALID_TAX_CODE', 'Choose a default tax code');
+        await client.query(
+          "SELECT set_config('erp.line_taxes',$1,true), set_config('erp.gst',$2,true)",
+          [JSON.stringify(input.lineTaxes ?? {}), input.gst ? JSON.stringify(input.gst) : ''],
+        );
+      }
       const result = await client.query(
         `SELECT sales.post_invoice(
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
@@ -523,9 +542,10 @@ export class SalesService {
       const result = await client.query(
         `SELECT sales.receipt_json($1, r.id) AS receipt
          FROM sales.customer_receipts r
+         WHERE ($4::text = '' OR strpos(r.fiscal_year::text || '-' || r.receipt_number::text, $4) > 0)
          ORDER BY r.business_date DESC, r.fiscal_year DESC, r.receipt_number DESC
-         LIMIT $2`,
-        [auth.tenantId, query.limit ?? 50],
+         LIMIT $2 OFFSET $3`,
+        [auth.tenantId, query.limit ?? 50, query.offset ?? 0, query.search ?? ''],
       );
       return result.rows.map((row) => customerReceiptSchema.parse(row.receipt));
     });
